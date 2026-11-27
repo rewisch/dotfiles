@@ -8,5 +8,5 @@ Dotfiles are managed with chezmoi: source `~/.local/share/chezmoi`, GitHub `rewi
 - Secrets live in `~/.secrets/` (dir 700, files 600). In the repo they must be `encrypted_private_*`, never `executable_`.
 - Never ask the user to paste a key into the chat. Give them a one-liner for their own terminal: `read -rsp "Key: " k && printf '%s' "$k" > ~/.secrets/<name> && chmod 600 ~/.secrets/<name> && unset k`
 - Never export `ANTHROPIC_API_KEY` globally (Claude Code would bill the API key instead of the subscription); use a per-project variable name such as `ANTHROPIC_API_KEY_AUDIBLE`.
-- On this Omarchy machine `.chezmoiignore` skips `.bashrc`, hypr, nvim, git, yazi, `.ssh` and other Omarchy-managed files. Changes there are not tracked; say so when making them.
+- hypr, foot, `.bashrc`, git, yazi, `.ssh`, Omarchy shell/theme files and more are managed by chezmoi (`chezmoi managed` lists them). Some are templates with per-machine values in `chezmoi data` (`monitorScale`, `textSize`, `terminalFontSize`): change those in `~/.config/chezmoi/chezmoi.toml`. When editing a managed file, change its source in the repo too, or the next apply reverts it.
 - Don't run `chezmoi apply` without the user's go-ahead.

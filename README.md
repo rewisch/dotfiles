@@ -111,6 +111,7 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
 | `~/.secrets/anthropic-audible.key` | Claude-API-Key für `~/src/audible` (`ANTHROPIC_API_KEY_AUDIBLE`, in `.bashrc`) |
 | `~/.secrets/kex-vnc` | VNC-Passwort für Kali NetHunter KeX auf dem Galaxy S10 (Viewer-Datei: `vncpasswd -f < ~/.secrets/kex-vnc > ~/.secrets/kex-vnc.passwd`) |
 | `~/.secrets/opnsense-api.key` | API-Key (`key=`/`secret=`) für den Firewall-API-User; deaktivieren in der Firewall-GUI unter Benutzer → API-Keys |
+| `~/.secrets/telegram-bot-token`, `telegram-chat-id` | Telegram-Bot (BotFather) + Chat-ID für Benachrichtigungen von `whendone` (`~/src/whendone`); Token in BotFather mit `/revoke` sperren |
 | `~/.secrets/homeca/ca.key`, `ca.srl` | Root-CA-Schlüssel + Seriennummer (`homeca`-Tool). Anleitung inkl. Erneuerung: `~/.local/share/homeca/RENEWAL.md` (verschlüsselt); Erinnerung per `homeca-check.timer` |
 | `~/.ssh/id_ed25519`, `known_hosts` | SSH-Key (auf allen Rechnern derselbe) |
 | `~/.config/git/config` | Git-Identität (E-Mail) |
