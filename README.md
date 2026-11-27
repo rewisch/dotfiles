@@ -13,9 +13,11 @@ Omarchy-Plugins liegen nur als Patch in `clones/`.
 1. Omarchy normal installieren (mit LUKS, damit das Power-Menü beim Entsperren
    greift). Gleicher Benutzername `rwietl`. Kanal wie hier: `dev`
    (Omarchy-Menü → Update → Channel).
-2. WLAN verbinden, dann:
+2. WLAN verbinden, dann (chezmoi ist bei Omarchy nicht dabei; age braucht es
+   nicht, chezmoi entschlüsselt mit dem eingebauten age):
 
    ```bash
+   sudo pacman -S --needed chezmoi
    chezmoi init --apply https://github.com/rewisch/dotfiles.git
    ```
 
