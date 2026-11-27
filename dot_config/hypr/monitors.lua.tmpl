@@ -41,6 +41,11 @@ local omarchy_monitor_scale = {{ .monitorScale }}
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = omarchy_monitor_scale })
 
+-- Dell S3425DW 34" ultrawide (3440x1440): its preferred mode is only 60Hz, so
+-- ask for 120Hz. 1.6 is the nearest valid scale to 1.5 (3440 isn't divisible
+-- by 1.5). Matched by description, so it applies on any machine and port.
+hl.monitor({ output = "desc:Dell Inc. DELL S3425DW G31QR44", mode = "3440x1440@120", position = "auto", scale = 1.6 })
+
 -- XWayland windows are not scaled by Hyprland (force_zero_scaling), and winit
 -- finds no scale of its own there, so the *craft apps (egui/winit, XWayland by
 -- default) drew at 1x: tiny on this panel. Tell winit's X11 backend the scale.

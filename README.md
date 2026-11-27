@@ -24,6 +24,7 @@ Omarchy-Plugins liegen nur als Patch in `clones/`.
    Fragt nach:
    - der Passphrase für `key.txt.age` (age-Schlüssel → `~/.config/chezmoi/key.txt`),
    - dem Monitor-Scale des Rechners (z. B. `1`, `1.25`, `1.6`),
+   - der Text- und Terminal-Schriftgrösse (Standard 12 px / 9 pt),
    - dem sudo-Passwort (Pakete, Systemdateien), evtl. mehrmals.
 
 3. Neu anmelden (memlock, Umgebungsvariablen, Shell-Plugins), danach
@@ -60,6 +61,13 @@ erkennen lassen), Werte in `chezmoi data`:
 - `npu` (AMD XDNA, Modul `amdxdna`): npu-dictate (SUPER+D), „Hey Jarvis“,
   memlock-Drop-ins, `packages/npu.txt`.
 - `monitorScale` (Frage): `hypr/monitors.lua` und `WINIT_X11_SCALE_FACTOR`.
+  Der Dell S3425DW (34" Ultrawide) bekommt unabhängig davon immer 120 Hz und
+  Scale 1.6 (Eintrag per `desc:` in `hypr/monitors.lua`).
+- `textSize` (Frage, px, Standard 12): Schriftgrösse der Omarchy-Shell
+  (`omarchy/shell.toml` `[font] base-size`).
+- `terminalFontSize` (Frage, pt, Standard 9): foot-Schriftgrösse (`foot.ini`
+  und Hook `font-set.d/foot-font-size`).
+  Fehlen beide in `chezmoi data` (älteres `chezmoi.toml`), gelten 16 / 13.
 
 ## Aufbau
 

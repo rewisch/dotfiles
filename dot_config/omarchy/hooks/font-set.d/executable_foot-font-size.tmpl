@@ -1,0 +1,4 @@
+#!/bin/bash
+# omarchy font set hard-codes size=9 in foot.ini; restore this machine's size
+# (terminalFontSize in chezmoi data).
+sed -i 's/^\(font=[^:]*\):size=[0-9.]*/\1:size={{ .terminalFontSize | default "13" }}/' ~/.config/foot/foot.ini

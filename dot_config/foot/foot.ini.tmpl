@@ -2,7 +2,7 @@
 include=~/.local/state/omarchy/current/theme/foot.ini
 include=~/.config/rice/generated/foot.ini
 term=xterm-256color
-font=JetBrainsMono Nerd Font:size=13
+font=JetBrainsMono Nerd Font:size={{ .terminalFontSize | default "13" }}
 pad=14x14
 initial-window-mode=windowed
 workers=0

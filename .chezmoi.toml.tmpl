@@ -6,6 +6,8 @@
 {{- $tuxedo := contains "TUXEDO" (upper $vendor) -}}
 {{- $npu := and (stat "/sys/module/amdxdna") (stat "/dev/accel/accel0") | not | not -}}
 {{- $scale := promptStringOnce . "monitorScale" "Monitor scale of this machine (e.g. 1.6)" "1" -}}
+{{- $textSize := promptStringOnce . "textSize" "Omarchy text size in px for shell/bar (12 = default)" "12" -}}
+{{- $termSize := promptStringOnce . "terminalFontSize" "Terminal (foot) font size in pt (9 = default)" "9" -}}
 encryption = "age"
 [age]
     identity = "~/.config/chezmoi/key.txt"
@@ -18,3 +20,7 @@ encryption = "age"
     npu = {{ $npu }}
     # Hyprland monitor scale (also WINIT_X11_SCALE_FACTOR for the *craft apps)
     monitorScale = {{ $scale | quote }}
+    # Omarchy shell font base-size in px (`omarchy display text size`; 12 = default)
+    textSize = {{ $textSize | quote }}
+    # foot terminal font size in pt (9 = default)
+    terminalFontSize = {{ $termSize | quote }}
