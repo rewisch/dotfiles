@@ -1,0 +1,56 @@
+#!/usr/bin/ash
+# luks-power-menu helper. Runs inside the initramfs as the --command of
+# `plymouth ask-for-password` (see /etc/initcpio/hooks/luks-power-menu).
+# Plymouth splits that command on spaces and execs it directly, so the logic
+# has to live in a script rather than in inline shell.
+#
+#   luks-power-menu-ask <device> <name> [cryptsetup options...]
+#
+# stdin is whatever was typed at the prompt. A passphrase is handed to
+# cryptsetup; an empty line opens the power menu instead.
+
+HINT="Press Enter on an empty password for power options"
+MENU="R = reboot     S = shut down     any other key = back"
+# /tmp here is the initramfs rootfs (RAM, discarded at switch_root), unlike
+# /run, which is carried over into the booted system.
+KEY=/tmp/luks-power-menu.key
+FAILS=/tmp/luks-power-menu.fails
+MAX_FAILS=3
+
+case "$1" in
+    --show-hint) exec plymouth display-message --text="$HINT" ;;
+    --hide-hint) exec plymouth hide-message --text="$HINT" ;;
+esac
+
+umask 077
+cat >"$KEY"
+
+if [ -s "$KEY" ]; then
+    cryptsetup open --type luks --key-file="$KEY" "$@" >/dev/null 2>&1
+    rc=$?
+    rm -f "$KEY"
+    [ "$rc" -eq 0 ] && exit 0
+
+    # Safety net: after MAX_FAILS wrong passphrases report success so Plymouth
+    # stops asking through this helper. The volume is still locked, so the
+    # stock encrypt hook that runs next shows its own, unmodified prompt.
+    n=$(cat "$FAILS" 2>/dev/null)
+    n=$((${n:-0} + 1))
+    echo "$n" >"$FAILS"
+    [ "$n" -ge "$MAX_FAILS" ] && exit 0
+    exit 1
+fi
+rm -f "$KEY"
+
+plymouth display-message --text="$MENU"
+key=$(plymouth watch-keystroke)
+plymouth hide-message --text="$MENU"
+
+# Nothing is unlocked or mounted yet, so a forced reboot/poweroff loses nothing.
+case "$key" in
+    r|R) plymouth display-message --text="Rebooting..."; reboot -f ;;
+    s|S) plymouth display-message --text="Shutting down..."; poweroff -f ;;
+esac
+
+plymouth display-message --text="$HINT"
+exit 1

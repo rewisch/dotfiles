@@ -1,0 +1,79 @@
+{
+  "enabled": true,
+  "features": {
+    "corners": {
+      "on": true,
+      "radius": 12
+    },
+    "gaps": {
+      "on": true,
+      "inner": 6,
+      "outer": 14
+    },
+    "border": {
+      "on": true,
+      "width": 3,
+      "spin": false,
+      "seconds": 6
+    },
+    "glow": {
+      "on": true,
+      "accent": true,
+      "size": 28,
+      "intensity": 33
+    },
+    "blur": {
+      "on": true,
+      "size": 6,
+      "passes": 3,
+      "shell": true
+    },
+    "focus": {
+      "on": true,
+      "dim": 6,
+      "opacity": 94
+    },
+    "bounce": {
+      "on": true,
+      "speed": 100
+    },
+    "workspaces": {
+      "on": true,
+      "style": "slidefade"
+    },
+    "terminal": {
+      "on": true,
+      "opacity": 86
+    },
+    "greeting": {
+      "on": false
+    },
+    "prompt": {
+      "on": false
+    },
+    "visualizer": {
+      "on": false
+    },
+    "wallpaper": {
+      "on": false,
+      "style": "aurora",
+      "grain": true
+    },
+    "bar": {
+      "on": false,
+      "gap": 8,
+      "radius": 12,
+      "opacity": 72
+    },
+    "overview": {
+      "on": true
+    },
+    "lock": {
+      "on": false,
+      "seconds": false
+    }
+  },
+  "state": {
+    "wallpaper_seed": 593855
+  }
+}

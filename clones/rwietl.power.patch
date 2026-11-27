@@ -1,0 +1,282 @@
+--- a/manifest.json	2026-11-16 18:19:17.950893445 +0100
++++ b/manifest.json	2026-09-21 22:37:11.099704719 +0200
+@@ -1,10 +1,10 @@
+ {
+   "schemaVersion": 1,
+   "id": "rwietl.power",
+-  "name": "My Power",
++  "name": "TUXEDO Power",
+   "version": "1.0.0",
+   "author": "Omarchy",
+-  "description": "Battery, power profile, and system stats",
++  "description": "Battery, TUXEDO Control Center profile, and system stats",
+   "kinds": [
+     "bar-widget"
+   ],
+@@ -12,8 +12,8 @@
+     "barWidget": "Panel.qml"
+   },
+   "barWidget": {
+-    "displayName": "My Power",
+-    "description": "Battery, power profile, and system stats",
++    "displayName": "TUXEDO Power",
++    "description": "Battery, TUXEDO Control Center profile, and system stats",
+     "category": "System",
+     "allowMultiple": false
+   },
+--- a/Model.js	2026-11-16 17:40:57.000000000 +0100
++++ b/Model.js	2026-11-16 18:20:38.878070781 +0100
+@@ -20,6 +20,7 @@
+   return next
+ }
+ 
++// Rows from `tcc-profile list --active-state`: id<TAB>name<TAB>1|0
+ function parseProfiles(raw, previousIndex) {
+   var lines = String(raw || "").split("\n")
+   var list = []
+@@ -28,8 +29,8 @@
+     var line = lines[i].trim()
+     if (!line) continue
+     var parts = line.split("\t")
+-    list.push(parts[0])
+-    if (parts[1] === "1") active = parts[0]
++    list.push({ id: parts[0], name: parts[1] || parts[0] })
++    if (parts[2] === "1") active = parts[0]
+   }
+   return {
+     profiles: list,
+@@ -38,11 +39,20 @@
+   }
+ }
+ 
++function profileIndexOf(profiles, id) {
++  for (var i = 0; i < profiles.length; i++) {
++    if (profiles[i].id === id) return i
++  }
++  return -1
++}
++
++// TCC profiles are user-named, so guess an icon from the name.
+ function profileIcon(name) {
+-  if (name === "power-saver") return "󰌪"
+-  if (name === "balanced") return "󰊚"
+-  if (name === "performance") return "󰓅"
+-  return "󰂄"
++  var n = String(name || "").toLowerCase()
++  if (/save|saver|eco|battery/.test(n)) return "󰌪"
++  if (/cool|breezy|quiet|silent/.test(n)) return "󰈐"
++  if (/perf|boost|max|gaming|turbo/.test(n)) return "󰓅"
++  return "󰊚"
+ }
+ 
+ function batteryFraction(device) {
+@@ -64,7 +74,9 @@
+   if (d.state !== s.Charging || fraction >= 0.99) return false
+   if (rateFresh === false) return false
+ 
+-  return Number(d.changeRate || 0) <= 0.2 || Number(d.timeToFull || 0) >= 8 * 60 * 60
++  // Only a stalled rate means a threshold. A long timeToFull is just slow
++  // charging (warm battery, weak charger) and made the bolt flicker.
++  return Number(d.changeRate || 0) <= 0.2
+ }
+ 
+ function batteryIcon(device, onBattery, states, rateFresh) {
+@@ -78,10 +90,26 @@
+ 
+   if (threshold) return defaultIcons[index]
+   if (d.state === states.FullyCharged) return "󰂅"
+-  if (!onBattery) return chargingIcons[index]
++  // Plugged in but the charger is too weak: the battery still drains, no bolt.
++  if (!onBattery && d.state !== states.Discharging) return chargingIcons[index]
+   return defaultIcons[index]
+ }
+ 
++// Watts going into the battery while charging ("10.8W", "34W"), or out of it
++// while plugged into a charger too weak to keep up ("−13W"), "" otherwise.
++function chargeRateLabel(device, onBattery, states, fmt, rateFresh) {
++  var d = device || {}
++  var s = states || {}
++  if (!d.isPresent || onBattery) return ""
++  var draining = d.state === s.Discharging
++  if (d.state !== s.Charging && !draining) return ""
++  if (!draining && chargeThresholdActive(d, onBattery, s, rateFresh)) return ""
++  var rate = Math.abs(Number(d.changeRate || 0))
++  if (rate < 0.5) return ""
++  var f = typeof fmt === "function" ? fmt : function(v, n) { return n === undefined ? String(v) : Number(v).toFixed(n) }
++  return (draining ? "\u2212" : "") + (rate < 10 ? f(Math.round(rate * 10) / 10, 1) : f(Math.round(rate))) + "W"
++}
++
+ function modeLabel(device, onBattery, states, tr, rateFresh) {
+   var t = typeof tr === "function" ? tr : function(key, english) { return english }
+   var d = device || {}
+@@ -90,6 +118,7 @@
+   var percentage = d.isPresent ? d.percentage : 0
+   if (chargeThresholdActive(d, onBattery, states, rateFresh)) return t("power.threshold", "Threshold")
+   if (onBattery) return t("power.onBattery", "On battery")
++  if (d.state === states.Discharging) return t("power.discharging", "Discharging")
+   if (!onBattery && percentage >= 1) return t("power.fullyCharged", "Fully charged")
+   return t("power.charging", "Charging")
+ }
+@@ -120,10 +149,12 @@
+     selectProfileIndex: selectProfileIndex,
+     parseKeyValue: parseKeyValue,
+     parseProfiles: parseProfiles,
++    profileIndexOf: profileIndexOf,
+     profileIcon: profileIcon,
+     batteryFraction: batteryFraction,
+     chargeThresholdActive: chargeThresholdActive,
+     batteryIcon: batteryIcon,
++    chargeRateLabel: chargeRateLabel,
+     modeLabel: modeLabel,
+     profileLabel: profileLabel,
+     localizeReading: localizeReading
+--- a/Panel.qml	2026-11-16 17:40:57.000000000 +0100
++++ b/Panel.qml	2026-11-16 18:20:30.018478400 +0100
+@@ -19,12 +19,14 @@
+   property var profiles: []
+   property string activeProfile: ""
+   property int profileIndex: 0
++  readonly property string tccProfile: Quickshell.env("HOME") + "/.local/bin/tcc-profile"
++  readonly property int profileColumns: Math.min(2, Math.max(1, profiles.length))
+   property bool cursorActive: false
+   readonly property bool showPercentage: setting("showPercentage", false) === true
+   // With the percentage shown the button paints a text block wider than an
+   // icon, so the open-panel mark takes the painted width instead of the
+   // icon-sized fraction of the slot the fallback assumes.
+-  readonly property real openPanelIndicatorWidth: showPercentage && !button.vertical ? button.glyphPaintedWidth : 0
++  readonly property real openPanelIndicatorWidth: button.labelText !== "" && !button.vertical ? button.glyphPaintedWidth : 0
+   readonly property bool batteryPresent: {
+     var device = UPower.displayDevice
+     return !!(device && device.isPresent)
+@@ -53,6 +55,22 @@
+     return Model.batteryIcon(device, root.discharging, upowerStates(), root.chargeRateFresh)
+   }
+ 
++  // Live from UPower: percentage (if toggled on) plus the charge rate while charging.
++  readonly property string barLabel: {
++    var parts = []
++    if (root.showPercentage) parts.push(Commons.I18n.formatNumber(Math.round(root.batteryFraction * 100)) + "%")
++    var rate = Model.chargeRateLabel(UPower.displayDevice, root.discharging, upowerStates(), Commons.I18n.formatNumber, root.chargeRateFresh)
++    if (rate !== "") parts.push(rate)
++    return parts.join(" ")
++  }
++
++  TextMetrics {
++    id: barLabelMetrics
++    font.family: button.fontFamily
++    font.pixelSize: button.fontSize
++    text: root.barLabel
++  }
++
+   function modeLabel() {
+     var device = UPower.displayDevice
+     return Model.modeLabel(device, root.discharging, upowerStates(), Commons.I18n.t, root.chargeRateFresh)
+@@ -99,7 +117,7 @@
+ 
+   readonly property bool charging: {
+     var d = UPower.displayDevice
+-    return d && d.isPresent && !UPower.onBattery && !root.batteryFlowIdle
++    return d && d.isPresent && !UPower.onBattery && !root.batteryFlowIdle && d.state !== UPowerDeviceState.Discharging
+   }
+ 
+   readonly property color batteryFillColor: {
+@@ -179,14 +197,14 @@
+     activeProfile = parsed.activeProfile
+     profileIndex = parsed.profileIndex
+     if (opened && !cursorActive) {
+-      var idx = profiles.indexOf(activeProfile)
++      var idx = Model.profileIndexOf(profiles, activeProfile)
+       if (idx >= 0) profileIndex = idx
+     }
+   }
+ 
+   function setProfile(profile) {
+     if (!profile || actionProc.running) return
+-    actionProc.command = ["omarchy-powerprofiles-set", root.discharging ? "battery" : "ac", profile]
++    actionProc.command = [root.tccProfile, "set", root.discharging ? "battery" : "ac", profile.id]
+     actionProc.running = true
+   }
+ 
+@@ -217,7 +235,7 @@
+       }
+ 
+       refresh()
+-      var idx = profiles.indexOf(activeProfile)
++      var idx = Model.profileIndexOf(profiles, activeProfile)
+       profileIndex = idx >= 0 ? idx : 0
+       cursorActive = false
+     }
+@@ -237,7 +255,7 @@
+ 
+   Process {
+     id: profilesProc
+-    command: ["omarchy-powerprofiles-list", "--active-state"]
++    command: [root.tccProfile, "list", "--active-state"]
+     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.updateProfiles(text) }
+   }
+ 
+@@ -302,8 +320,9 @@
+     anchors.fill: parent
+     bar: root.bar
+     text: root.batteryIcon()
+-    labelText: root.showPercentage && !vertical ? Commons.I18n.formatNumber(Math.round(root.batteryFraction * 100)) + "%" : ""
+-    slotSize: Style.bar.iconSlot * (root.showPercentage && !vertical ? 2 : 1)
++    labelText: !vertical ? root.barLabel : ""
++    slotSize: labelText === "" ? Style.bar.iconSlot
++      : Math.max(Style.bar.iconSlot * 2, Math.ceil(canvasSize + barLabelMetrics.advanceWidth + Style.space(4) + Style.space(8)))
+     tooltipText: ""
+     onPressed: function(b) {
+       if (!root.batteryPresent) return
+@@ -330,7 +349,7 @@
+       onMoveRequested: function(dx, dy) {
+         if (!root.cursorActive) { root.cursorActive = true; return }
+         if (dx !== 0) root.selectProfileByDelta(dx)
+-        else if (dy !== 0) root.selectProfileByDelta(dy)
++        else if (dy !== 0) root.selectProfileByDelta(dy * root.profileColumns)
+       }
+       onActivateRequested: if (root.cursorActive) root.activateSelectedProfile()
+       onCloseRequested: root.close()
+@@ -487,19 +506,18 @@
+           spacing: Style.space(10)
+ 
+           PanelSectionHeader {
+-            text: Commons.I18n.t("power.powerProfile")
++            text: "TUXEDO PROFILE"
+             foreground: root.bar.foreground
+             fontFamily: root.bar.fontFamily
+           }
+ 
+-          Row {
++          Grid {
+             id: profileRow
+             width: parent.width
++            columns: root.profileColumns
+             spacing: Style.space(6)
+ 
+-            readonly property real cellWidth: root.profiles.length > 0
+-              ? (width - spacing * (root.profiles.length - 1)) / root.profiles.length
+-              : 0
++            readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
+ 
+             Repeater {
+               model: root.profiles
+@@ -507,16 +525,16 @@
+                 required property var modelData
+                 required property int index
+                 width: profileRow.cellWidth
+-                iconText: root.profileIcon(String(modelData))
++                iconText: root.profileIcon(modelData.name)
+                 iconSize: Style.font.title
+-                text: Model.profileLabel(modelData, Commons.I18n.t)
++                text: modelData.name
+                 fontSize: Style.font.bodySmall
+                 foreground: root.bar.foreground
+                 fontFamily: root.bar.fontFamily
+                 horizontalPadding: Style.spacing.controlPaddingX
+                 verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+                 bordered: true
+-                active: root.activeProfile === modelData
++                active: root.activeProfile === modelData.id
+                 hasCursor: root.cursorActive && root.profileIndex === index
+                 onClicked: root.setProfile(modelData)
+                 onHovered: function(h) {

@@ -1,0 +1,28 @@
+#!/bin/bash
+# Re-create our cloned Omarchy shell plugins from the CURRENT upstream plugin,
+# then apply only our own changes (clones/*.patch). The repo holds no copies of
+# Omarchy's stock plugin files. Order matters for omarchy-clone-sync: clone ->
+# record the upstream baseline (init) -> apply our patch, so later Omarchy
+# updates 3-way merge correctly. Existing clones are left alone.
+{{- range $c := list "bar" "lock" "power" }}
+# rwietl.{{ $c }}.patch {{ include (printf "clones/rwietl.%s.patch" $c) | sha256sum }}
+{{- end }}
+set -euo pipefail
+
+command -v omarchy >/dev/null || exit 0
+src="{{ .chezmoi.sourceDir }}/clones"
+plugins="$HOME/.config/omarchy/plugins"
+user=${USER:-$(id -un)}
+
+clones=(bar lock{{ if .tuxedo }} power{{ end }})
+for name in "${clones[@]}"; do
+  id="$user.$name"
+  [[ -d $plugins/$id ]] && continue
+  echo "clones: creating $id from omarchy.$name + clones/rwietl.$name.patch"
+  omarchy plugin clone "omarchy.$name" >/dev/null
+  "$HOME/.local/bin/omarchy-clone-sync" init "$id" >/dev/null
+  if ! patch -d "$plugins/$id" -p1 --forward --no-backup-if-mismatch -s <"$src/rwietl.$name.patch"; then
+    echo "clones: $id: our patch no longer applies cleanly to the new upstream plugin." >&2
+    echo "        Fix by hand in $plugins/$id (rejects: *.rej), then: omarchy restart shell" >&2
+  fi
+done

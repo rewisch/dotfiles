@@ -1,0 +1,25 @@
+# Omarchy environment (OMARCHY_PATH + PATH), needed even for non-interactive shells
+[[ -r /usr/share/omarchy/default/bash/env-bootstrap ]] && source /usr/share/omarchy/default/bash/env-bootstrap
+
+# If not running interactively, don't do anything else (leave this above the rc source)
+[[ $- != *i* ]] && return
+
+# All the default Omarchy aliases and functions
+# (don't mess with these directly, just overwrite them here!)
+source "$OMARCHY_PATH/default/bash/rc"
+
+# Add your own exports, aliases, and functions here.
+#
+# Make an alias for invoking commands you use constantly
+# alias p='python'
+[[ -r ~/.cargo/env ]] && . "$HOME/.cargo/env"
+
+# VLC with Omarchy theme colours (Qt5 palette via qt5ct)
+alias vlc='QT_QPA_PLATFORMTHEME=qt5ct vlc'
+
+# Rice extras (prompt, greeting) — managed by ~/.local/bin/rice
+[[ -r ~/.config/rice/generated/bash.sh ]] && source ~/.config/rice/generated/bash.sh
+
+# Claude API key for ~/src/audible (never export ANTHROPIC_API_KEY globally)
+[[ -r ~/.secrets/anthropic-audible.key ]] && export ANTHROPIC_API_KEY_AUDIBLE="$(< ~/.secrets/anthropic-audible.key)"
+export PATH="$PATH:$HOME/.dotnet/tools"

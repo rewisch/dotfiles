@@ -1,0 +1,70 @@
+--- a/LockView.qml	2026-11-24 17:41:54.000000000 +0100
++++ b/LockView.qml	2026-11-02 20:47:12.007751244 +0100
+@@ -1,4 +1,6 @@
+ import QtQuick
++import Quickshell
++import Quickshell.Io
+ import QtQuick.Effects
+ import qs.Commons
+ import qs.Commons as Commons
+@@ -139,6 +141,60 @@
+       onPositionChanged: root.wakeRequested()
+     }
+ 
++    // Rice: big clock + date above the password field. Settings come from
++    // ~/.config/rice/generated/shell.json; seconds are optional.
++    Column {
++      id: riceClock
++      anchors.horizontalCenter: parent.horizontalCenter
++      anchors.bottom: inputField.top
++      anchors.bottomMargin: Math.round(root.height * 0.07)
++      spacing: Math.round(Style.font.heading * 0.4)
++
++      property date now: new Date()
++      property bool showSeconds: false
++
++      Timer {
++        interval: 1000
++        running: true
++        repeat: true
++        triggeredOnStart: true
++        onTriggered: riceClock.now = new Date()
++      }
++
++      FileView {
++        path: Quickshell.env("HOME") + "/.config/rice/generated/shell.json"
++        printErrors: false
++        onLoaded: {
++          try {
++            var lock = JSON.parse(text()).lock || {}
++            riceClock.showSeconds = lock.seconds === true
++          } catch (e) {}
++        }
++      }
++
++      Text {
++        anchors.horizontalCenter: parent.horizontalCenter
++        textFormat: Text.PlainText
++        text: Qt.formatTime(riceClock.now, riceClock.showSeconds ? "HH:mm:ss" : "HH:mm")
++        color: Color.lock.text
++        font.family: Style.font.family
++        font.pixelSize: Math.round(root.height * 0.14)
++        font.bold: true
++        font.letterSpacing: -Math.round(root.height * 0.004)
++      }
++
++      Text {
++        anchors.horizontalCenter: parent.horizontalCenter
++        textFormat: Text.PlainText
++        text: Qt.formatDate(riceClock.now, "dddd, d MMMM").toUpperCase()
++        color: Color.lock.text
++        opacity: 0.75
++        font.family: Style.font.family
++        font.pixelSize: Math.round(Style.font.heading * 1.1)
++        font.letterSpacing: Math.round(Style.font.heading * 0.25)
++      }
++    }
++
+     BorderSurface {
+       id: inputField
+       width: root.fieldWidth

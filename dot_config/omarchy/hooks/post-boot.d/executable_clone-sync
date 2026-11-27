@@ -1,0 +1,3 @@
+#!/bin/bash
+# Merge upstream changes into cloned shell plugins (omarchy-clone-sync).
+"$HOME/.local/bin/omarchy-clone-sync" sync

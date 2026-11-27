@@ -1,0 +1,6 @@
+[Unit]
+Description=Pull raddebugger and rebuild raddbg if it changed
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/raddbg-update

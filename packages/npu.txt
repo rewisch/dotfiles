@@ -1,0 +1,5 @@
+# AMD XDNA NPU only (FastFlowLM for npu-dictate)
+xrt
+xrt-plugin-amdxdna
+fastflowlm
+lemonade-server

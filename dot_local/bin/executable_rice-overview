@@ -1,0 +1,3 @@
+#!/bin/bash
+# Toggle the workspace overview (rwietl.overview). Bound to SUPER+ALT+O and SUPER+ALT+0.
+exec omarchy-shell shell toggle rwietl.overview

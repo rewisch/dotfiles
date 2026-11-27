@@ -1,0 +1,30 @@
+#!/bin/bash
+# Install the packages from packages/*.txt that are missing (yay --needed).
+# Re-runs when a list changes. Hardware lists only where the hardware is.
+# common.txt {{ include "packages/common.txt" | sha256sum }}
+{{- if .tuxedo }}
+# tuxedo.txt {{ include "packages/tuxedo.txt" | sha256sum }}
+{{- end }}
+{{- if .npu }}
+# npu.txt    {{ include "packages/npu.txt" | sha256sum }}
+{{- end }}
+set -euo pipefail
+
+command -v pacman >/dev/null || exit 0
+if ! command -v yay >/dev/null; then
+  echo "packages: yay not found, skipping (install Omarchy first)" >&2
+  exit 0
+fi
+
+src="{{ .chezmoi.sourceDir }}/packages"
+lists=("$src/common.txt"{{ if .tuxedo }} "$src/tuxedo.txt"{{ end }}{{ if .npu }} "$src/npu.txt"{{ end }})
+
+mapfile -t missing < <(
+  comm -23 \
+    <(sed 's/#.*//; s/[[:space:]]//g; /^$/d' "${lists[@]}" | sort -u) \
+    <(pacman -Qq | sort -u)
+)
+((${#missing[@]})) || exit 0
+
+echo "packages: installing ${#missing[@]} missing package(s): ${missing[*]}"
+yay -S --needed "${missing[@]}"

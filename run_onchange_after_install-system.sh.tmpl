@@ -1,0 +1,112 @@
+#!/bin/bash
+# System-level setup outside $HOME (asks for sudo). Idempotent: only files that
+# differ are installed. Re-runs when anything in system/ (except luks/) changes.
+{{- range $f := list "net/vpn-lan-bypass" "net/vpn-lan-bypass.service" "net/90-vpn-lan-dns" "net/90-lan-home-dns.conf.age" "net/fstab-nas.age" "hw/50-qmk.rules" "hw/hid_apple.conf" "tuxedo/blacklist-clevo-xsm-wmi.conf" }}
+# {{ $f }} {{ include (printf "system/%s" $f) | sha256sum }}
+{{- end }}
+# tuxedo={{ .tuxedo }} npu={{ .npu }}
+set -euo pipefail
+
+[[ -d /etc/systemd ]] || exit 0
+src="{{ .chezmoi.sourceDir }}/system"
+user=$(id -un)
+
+# install MODE SRC DST: copy only when the content differs; returns 1 if unchanged.
+install_file() {
+  local mode=$1 from=$2 to=$3
+  if sudo cmp -s "$from" "$to" 2>/dev/null; then return 1; fi
+  echo "system: installing $to"
+  sudo install -D -m "$mode" "$from" "$to"
+}
+# Same for an age-encrypted source file.
+install_secret() {
+  local tmp rc=0
+  tmp=$(mktemp)
+  chezmoi decrypt "$2" >"$tmp"
+  install_file "$1" "$tmp" "$3" || rc=$?
+  rm -f "$tmp"
+  return $rc
+}
+# Same for content given on stdin.
+install_text() {
+  local tmp rc=0
+  tmp=$(mktemp)
+  cat >"$tmp"
+  install_file "$1" "$tmp" "$2" || rc=$?
+  rm -f "$tmp"
+  return $rc
+}
+
+# enable_unit UNIT: enable + start when installed and not yet enabled.
+enable_unit() {
+  if systemctl cat "$1" >/dev/null 2>&1 && ! systemctl is-enabled -q "$1" 2>/dev/null; then
+    sudo systemctl enable --now "$1"
+  fi
+}
+
+echo "system: checking system files (sudo)"
+sudo -v
+
+# --- LAN always via the home router (DNS + routing ahead of VPN/Tailscale) ---
+if install_secret 644 "$src/net/90-lan-home-dns.conf.age" /etc/systemd/resolved.conf.d/90-lan-home-dns.conf; then
+  sudo systemctl reload-or-restart systemd-resolved.service || true
+fi
+install_file 755 "$src/net/90-vpn-lan-dns" /etc/NetworkManager/dispatcher.d/no-wait.d/90-vpn-lan-dns || true
+lan_changed=0
+install_file 755 "$src/net/vpn-lan-bypass" /usr/local/sbin/vpn-lan-bypass && lan_changed=1
+install_file 644 "$src/net/vpn-lan-bypass.service" /etc/systemd/system/vpn-lan-bypass.service && lan_changed=1
+if ((lan_changed)); then
+  sudo systemctl daemon-reload
+  sudo systemctl enable vpn-lan-bypass.service
+  sudo systemctl restart vpn-lan-bypass.service
+fi
+
+# --- NAS share (cifs automount; credentials come from ~/.secrets/nas.smbcred) ---
+nas_line=$(chezmoi decrypt "$src/net/fstab-nas.age" |
+  sed "s|@HOME@|$HOME|g; s|@UID@|$(id -u)|g; s|@GID@|$(id -g)|g")
+nas_mnt=$(awk '{print $2}' <<<"$nas_line")
+if ! grep -qF -- "$(awk '{print $1, $2}' <<<"$nas_line")" /etc/fstab; then
+  echo "system: adding NAS mount $nas_mnt to /etc/fstab"
+  printf '%s\n' "$nas_line" | sudo tee -a /etc/fstab >/dev/null
+  sudo mkdir -p "$nas_mnt"
+  sudo systemctl daemon-reload
+  sudo systemctl restart remote-fs.target || true
+fi
+
+# --- Hardware: QMK keyboards (udev), Apple-layout keyboards (F-keys first) ---
+if install_file 644 "$src/hw/50-qmk.rules" /etc/udev/rules.d/50-qmk.rules; then
+  sudo udevadm control --reload-rules
+fi
+install_file 644 "$src/hw/hid_apple.conf" /etc/modprobe.d/hid_apple.conf || true
+
+{{- if .tuxedo }}
+
+# --- TUXEDO: Control Center owns power profiles ---
+install_file 644 "$src/tuxedo/blacklist-clevo-xsm-wmi.conf" /etc/modprobe.d/blacklist-clevo-xsm-wmi.conf || true
+# D-Bus activation restarts power-profiles-daemon even when disabled, so mask it.
+if [[ $(systemctl is-enabled power-profiles-daemon.service 2>/dev/null) != masked ]]; then
+  sudo systemctl mask --now power-profiles-daemon.service
+fi
+enable_unit tccd.service
+enable_unit tccd-sleep.service
+{{- end }}
+
+{{- if .npu }}
+
+# --- AMD NPU: FastFlowLM needs a large memlock limit (capped at 32 GB) ---
+install_text 644 /etc/security/limits.d/90-npu-memlock.conf <<EOF || true
+# AMD XDNA NPU (FastFlowLM/XRT) needs large locked memory; cap 32 GB, user $user only
+$user    soft    memlock    33554432
+$user    hard    memlock    33554432
+EOF
+install_text 644 /etc/systemd/user.conf.d/90-npu-memlock.conf <<'EOF' && echo "system: memlock limit takes effect after the next login" || true
+# AMD XDNA NPU (FastFlowLM/XRT) needs large locked memory; cap 32 GB
+[Manager]
+DefaultLimitMEMLOCK=32G
+EOF
+{{- end }}
+
+# --- Services from the package list ---
+enable_unit tailscaled.service
+
+echo "system: done"

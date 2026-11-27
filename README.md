@@ -1,24 +1,78 @@
 # dotfiles
 
-Managed with [chezmoi](https://www.chezmoi.io/).
+Omarchy-Setup, verwaltet mit [chezmoi](https://www.chezmoi.io/). **Das Repo ist
+öffentlich:** alles mit IPs, Hostnamen, MACs, E-Mail oder Zugangsdaten liegt
+verschlüsselt (age) drin.
+
+Grundsatz: im Repo liegt nur, was **wir** geändert oder selbst gebaut haben. Was
+Omarchy mitbringt, bleibt bei Omarchy (keine Kopien von Stock-Dateien). Geklonte
+Omarchy-Plugins liegen nur als Patch in `clones/`.
 
 ## Neuer Rechner
 
-```bash
-chezmoi init --apply git@github.com:rewisch/dotfiles.git
-```
+1. Omarchy normal installieren (mit LUKS, damit das Power-Menü beim Entsperren
+   greift). Gleicher Benutzername `rwietl`. Kanal wie hier: `dev`
+   (Omarchy-Menü → Update → Channel).
+2. WLAN verbinden, dann:
 
-Beim ersten `apply` wird nach der Passphrase für `key.txt.age` gefragt. Damit wird der
-age-Schlüssel nach `~/.config/chezmoi/key.txt` entschlüsselt; danach importiert
-`run_after_import-gpg.sh` die GPG-Keys samt Ownertrust.
+   ```bash
+   chezmoi init --apply https://github.com/rewisch/dotfiles.git
+   ```
 
-Nur anschauen, nichts anwenden:
+   Fragt nach:
+   - der Passphrase für `key.txt.age` (age-Schlüssel → `~/.config/chezmoi/key.txt`),
+   - dem Monitor-Scale des Rechners (z. B. `1`, `1.25`, `1.6`),
+   - dem sudo-Passwort (Pakete, Systemdateien), evtl. mehrmals.
 
-```bash
-chezmoi init git@github.com:rewisch/dotfiles.git
-chezmoi status    # was würde sich ändern
-chezmoi diff
-```
+3. Neu anmelden (memlock, Umgebungsvariablen, Shell-Plugins), danach
+   `omarchy restart shell` falls die Leiste noch nicht stimmt.
+4. Remote danach auf SSH umstellen:
+   `chezmoi git -- remote set-url origin git@github.com:rewisch/dotfiles.git`
+
+Nur anschauen, nichts anwenden: `chezmoi init <url>`, dann `chezmoi status` /
+`chezmoi diff`.
+
+### Was beim `apply` passiert (Reihenfolge)
+
+| Skript | Was |
+|---|---|
+| `before_decrypt-private-key` | age-Schlüssel entschlüsseln (Passphrase) |
+| `before_install-packages` | fehlende Pakete aus `packages/*.txt` per `yay --needed` |
+| *(Dateien)* | Configs, Skripte, Plugins, Hooks, Secrets |
+| `after_import-gpg` | GPG-Keys + Ownertrust |
+| `after_enable-homeca-check`, `after_install-homeca-root` | Zertifikats-Erinnerung, eigene Root-CA in Browser + System |
+| `after_install-system` | `/etc`-Teil, siehe unten (sudo) |
+| `after_luks-power-menu` | Initramfs-Hook + Boot/Login-Themes „rwietl“, baut Boot-Images neu (nur wenn `encrypt`-Hook vorhanden) |
+| `after_omarchy-clones` | `omarchy plugin clone` → `omarchy-clone-sync init` → `clones/*.patch` anwenden |
+| `after_omarchy-extras` | Community-Themes, HA-Plugin, rustup/mise/qmk, Wakeword-venv, `rice-ensure` |
+| `once_after_set-theme` | einmalig Theme `zelda-ocarina-of-time` setzen |
+
+### Hardware-Erkennung
+
+Beim `chezmoi init` erkannt (`.chezmoi.toml.tmpl`, mit `chezmoi init` neu
+erkennen lassen), Werte in `chezmoi data`:
+
+- `tuxedo` (DMI-Hersteller): TCC-Power-Panel (`rwietl.power`, `tcc-profile`,
+  `tcc-profile-watch`), clevo-Blacklist, power-profiles-daemon maskiert,
+  `packages/tuxedo.txt`. Sonst `omarchy.power`.
+- `npu` (AMD XDNA, Modul `amdxdna`): npu-dictate (SUPER+D), „Hey Jarvis“,
+  memlock-Drop-ins, `packages/npu.txt`.
+- `monitorScale` (Frage): `hypr/monitors.lua` und `WINIT_X11_SCALE_FACTOR`.
+
+## Aufbau
+
+| Pfad im Repo | Inhalt |
+|---|---|
+| `dot_*`, `private_*` | Home-Dateien (Hyprland-Overrides, Shell, foot, tmux, herdr, yazi, nvim-Extras, eigene Plugins, Hooks, Skripte, systemd-User-Units) |
+| `create_*` | nur beim ersten Mal geschrieben, weil Omarchy/Apps sie danach selbst ändern: `shell.json`, Menü-Erweiterung, `rice.json`, HA-Verbindung |
+| `system/` | Dateien für `/etc` und `/usr/local` (LAN-DNS, VPN-LAN-Bypass, NAS-fstab, udev, modprobe, LUKS-Hook) |
+| `packages/` | Paketlisten zusätzlich zu Omarchy |
+| `clones/` | unsere Änderungen an geklonten Omarchy-Plugins (bar, lock, power) als Patch |
+
+Laufende Änderungen von hier übernehmen: `chezmoi re-add` (normale Dateien),
+Templates/`create_`-Dateien von Hand im Repo nachziehen. Clone-Patch neu
+erzeugen: `diff -ruN ~/.local/state/omarchy-clone-sync/rwietl.bar/base ~/.config/omarchy/plugins/rwietl.bar`
+(Pfade auf `a/`/`b/` kürzen).
 
 ## Regel: Secrets und persönliche Configs gehören hierher
 
@@ -39,41 +93,38 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
 - Keys nie im Chat oder in der Shell-History eingeben, sondern so in die Datei schreiben:
   `read -rsp "Key: " k && printf '%s' "$k" > ~/.secrets/<name> && chmod 600 ~/.secrets/<name> && unset k`
 
-### Aktuelle Secrets
+### Aktuelle Secrets / verschlüsselte Dateien
 
 | Datei | Wofür |
 |---|---|
-| `~/.secrets/nas.smbcred` | SMB-Login für `//nas.home.arpa/Cloud-Reto` (fstab-Mount `/mnt/nas/Cloud-Reto`) |
-| `~/.secrets/anthropic-audible.key` | Claude-API-Key für `~/src/audible` (`ANTHROPIC_API_KEY_AUDIBLE`) |
+| `~/.secrets/nas.smbcred` | SMB-Login für den NAS-Mount (fstab-Zeile: `system/net/fstab-nas.age`) |
+| `~/.secrets/anthropic-audible.key` | Claude-API-Key für `~/src/audible` (`ANTHROPIC_API_KEY_AUDIBLE`, in `.bashrc`) |
 | `~/.secrets/kex-vnc` | VNC-Passwort für Kali NetHunter KeX auf dem Galaxy S10 (Viewer-Datei: `vncpasswd -f < ~/.secrets/kex-vnc > ~/.secrets/kex-vnc.passwd`) |
 | `~/.secrets/opnsense-api.key` | API-Key (`key=`/`secret=`) für den Firewall-API-User; deaktivieren in der Firewall-GUI unter Benutzer → API-Keys |
-| `~/.secrets/homeca/ca.key` | Privater Schlüssel der eigenen Root-CA (`homeca`-Tool). Anleitung inkl. Erneuerung: `~/.local/share/homeca/RENEWAL.md` (verschlüsselt im Repo); Erinnerung per `homeca-check.timer` |
+| `~/.secrets/homeca/ca.key`, `ca.srl` | Root-CA-Schlüssel + Seriennummer (`homeca`-Tool). Anleitung inkl. Erneuerung: `~/.local/share/homeca/RENEWAL.md` (verschlüsselt); Erinnerung per `homeca-check.timer` |
+| `~/.ssh/id_ed25519`, `known_hosts` | SSH-Key (auf allen Rechnern derselbe) |
+| `~/.config/git/config` | Git-Identität (E-Mail) |
+| `~/.config/omarchy/homeassistant/*` | HA-Panel: URL + Token, Dashboard |
+| `~/.local/bin/buds-toggle`, `send-to-omarchy-dev` | enthalten MAC bzw. LAN-IP |
+| `system/net/90-lan-home-dns.conf.age` | Router als DNS für `home.arpa` |
 | `~/.audible/*` | audible-cli Profile `reto` und `livia` |
-| `~/.ssh/*` | alter SSH-Key, auf Omarchy ausgeschlossen (siehe unten) |
 | `tmp-gpg-export/` | GPG-Keys + Ownertrust, nur für das Import-Skript |
 | `~/.claude/CLAUDE.md` | globale Anweisungen für Claude Code (nicht geheim, aber persönlich) |
 
 `ANTHROPIC_API_KEY` nie global exportieren: Claude Code würde sonst über den
 API-Key statt über das Abo abrechnen. Darum der eigene Variablenname pro Projekt.
 
-## Omarchy
+## Ausserhalb von chezmoi (von Hand auf neuem Rechner)
 
-Auf Rechnern mit `/usr/share/omarchy` ignoriert `.chezmoiignore` alles, was Omarchy
-selbst verwaltet: `.bashrc`, hypr, waybar, rofi, kitty, btop, nvim, git, lazygit,
-yazi, oh-my-posh, `powermenu.sh` und `.ssh`.
-
-Folge: Änderungen an der `.bashrc` (z. B. die `export`-Zeilen für die Keys oben)
-sind auf Omarchy **nicht** im Repo und müssen auf einem neuen Rechner von Hand
-nachgetragen werden:
-
-```bash
-[[ -r ~/.secrets/anthropic-audible.key ]] && export ANTHROPIC_API_KEY_AUDIBLE="$(< ~/.secrets/anthropic-audible.key)"
-```
-
-## Ausserhalb von chezmoi (Setup auf neuem Rechner)
-
-- NAS-Mount: Zeile in `/etc/fstab` (cifs, `credentials=~/.secrets/nas.smbcred`,
-  `x-systemd.automount`, `nofail`), Mountpoint `/mnt/nas/Cloud-Reto`.
+- Anmelden: `gh auth login`, 1Password, Proton VPN, `sudo tailscale up`, Claude Code.
+- WLAN-Profile (NetworkManager) werden nicht mitgenommen. Am Heim-WLAN die Route
+  setzen, damit das ganze /16 über den Router geht:
+  `nmcli connection modify <Heim-WLAN> +ipv4.routes "192.168.0.0/16 <Router-IP>"`.
+- Projekte in `~/src` klonen; die `*craft`-Apps, Airfold, zaptop, latinreader
+  kommen aus deren eigenen Deploy-Skripten (nicht aus chezmoi).
 - Audible-Pipeline: `~/src/audible` (rewisch/Audible) und `~/src/audible-cli`
   (rewisch/audible-cli); in `~/src/audible`: `python3 -m venv .venv` und
   `.venv/bin/pip install requests beautifulsoup4 anthropic openai markdown cryptography ../audible-cli/`.
+- VS Code Debug-Layout: `vscode-vs-debug-layout` bei geschlossenem VS Code.
+- NPU-Rechner: Modell holen mit `flm pull qwen3.5:4b`.
+- Fingerabdruck: Omarchy fragt selbst nach (Hook).

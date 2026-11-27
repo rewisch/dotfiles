@@ -1,0 +1,51 @@
+#!/bin/bash
+# NetworkManager dispatcher: LAN names (*.home.arpa, 192.168.x.x reverse) always
+# resolve via the LAN router, whatever DNS provider or VPN is active.
+#
+# The router and its domain are taken from the DHCP lease itself
+# (DHCP4.OPTION), not from the link's effective DNS list, so `omarchy dns
+# Cloudflare` (ignore-auto-dns) or Proton's exclusive dns-priority cannot hide
+# them. They are published in systemd-resolved's GLOBAL scope, which
+# NetworkManager never touches. The drop-in resets DNS= first, so the global
+# scope holds only the router; public resolvers (Cloudflare, Proton) live on
+# their links. Domains are routing-only (~), so only LAN names go there.
+#
+# Runs on NM link events; run by hand with no args to apply immediately.
+CONF=/run/systemd/resolved.conf.d/90-vpn-lan-dns.conf
+action="${2:-manual}"
+case "$action" in
+  up|down|dhcp4-change|connectivity-change|manual) ;;
+  *) exit 0 ;;
+esac
+
+dns=(); domains=()
+while IFS=: read -r dev type state; do
+  [[ $state == connected && ( $type == ethernet || $type == wifi ) ]] || continue
+  opts=$(nmcli -t -f DHCP4.OPTION dev show "$dev" 2>/dev/null | cut -d: -f2-)
+  mapfile -t d < <(sed -n 's/^domain_name_servers = //p' <<<"$opts" | tr ' ' '\n' | grep -E '^192\.168\.')
+  if ((${#d[@]} == 0)); then   # static profile: fall back to the effective list
+    mapfile -t d < <(nmcli -t -f IP4.DNS dev show "$dev" | cut -d: -f2- | grep -E '^192\.168\.')
+  fi
+  ((${#d[@]})) || continue
+  dns+=("${d[@]}")
+  mapfile -t s < <({ sed -n 's/^domain_name = //p; s/^domain_search = //p' <<<"$opts" | tr ' ' '\n'
+                     nmcli -t -f IP4.DOMAIN dev show "$dev" | cut -d: -f2-; } | sed '/^$/d; s/^~//; s/^/~/' | sort -u)
+  domains+=("${s[@]}")
+done < <(nmcli -t -f DEVICE,TYPE,STATE dev status)
+
+new=""
+if ((${#dns[@]})); then
+  new=$(printf '[Resolve]\nDNS=\nDNS=%s\nDomains=%s ~168.192.in-addr.arpa\n' "${dns[*]}" "${domains[*]}")
+fi
+old=$(cat "$CONF" 2>/dev/null)
+[[ $new == "$old" ]] && exit 0
+
+if [[ -n $new ]]; then
+  mkdir -p "${CONF%/*}"
+  printf '%s\n' "$new" > "$CONF"
+else
+  rm -f "$CONF"
+fi
+systemctl reload systemd-resolved.service
+logger -t vpn-lan-dns "event=$action dns='${dns[*]}' domains='${domains[*]} ~168.192.in-addr.arpa'"
+exit 0

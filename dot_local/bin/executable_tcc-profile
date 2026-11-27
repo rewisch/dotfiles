@@ -1,0 +1,102 @@
+#!/bin/bash
+
+# List and switch TUXEDO Control Center profiles through tccd's D-Bus API.
+# Remembers the chosen profile separately for AC and battery, the same way
+# omarchy-powerprofiles-set does, and re-applies it when the power source changes.
+#
+# Usage:
+#   tcc-profile list [--active-state]        id<TAB>name[<TAB>1|0]
+#   tcc-profile set [ac|battery|autodetect] <profile-id>
+#   tcc-profile restore                      re-apply remembered profile for current power source
+#   tcc-profile watch                        restore on login and on every AC/battery change
+
+set -o pipefail
+
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/tcc-profile"
+
+tccd() {
+  busctl --system call com.tuxedocomputers.tccd /com/tuxedocomputers/tccd com.tuxedocomputers.tccd "$@"
+}
+
+# busctl prints a string reply as: s "<escaped json>"
+tccd_json() {
+  tccd "$1" --json=short | jq -r '.data[0]'
+}
+
+on_battery() {
+  [[ $(busctl get-property org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery 2>/dev/null) == "b true" ]]
+}
+
+power_source() {
+  if on_battery; then echo battery; else echo ac; fi
+}
+
+active_id() {
+  tccd_json GetActiveProfileJSON | jq -r '.id'
+}
+
+list() {
+  local active=""
+  [[ ${1:-} == "--active-state" ]] && active=$(active_id)
+
+  tccd_json GetProfilesJSON | jq -r --arg active "$active" --arg state "${1:-}" '
+    .[] | [.id, .name] + (if $state == "" then [] else [if .id == $active then "1" else "0" end] end) | @tsv'
+}
+
+apply() {
+  [[ $(active_id) == "$1" ]] && return 0
+  [[ $(tccd SetTempProfileById s "$1") == "b true" ]]
+}
+
+set_profile() {
+  local source="${1:-autodetect}" id="${2:-}"
+
+  case "$source" in
+    autodetect) source=$(power_source) ;;
+    ac | battery) ;;
+    *) echo "Usage: tcc-profile set [ac|battery|autodetect] <profile-id>" >&2; exit 1 ;;
+  esac
+
+  if ! list | cut -f1 | grep -qxF -- "$id"; then
+    echo "Unknown TCC profile: $id" >&2
+    exit 1
+  fi
+
+  mkdir -p "$state_dir"
+  printf '%s\n' "$id" >"$state_dir/$source"
+
+  # Only switch now if the choice is for the power source we are on.
+  [[ $source == "$(power_source)" ]] && apply "$id"
+}
+
+restore() {
+  local file="$state_dir/$(power_source)" id
+  [[ -r $file ]] || return 0
+  id=$(<"$file")
+  list | cut -f1 | grep -qxF -- "$id" || return 0
+  apply "$id"
+}
+
+# tccd switches to its own AC/battery profile a moment after the power source
+# changes, so restore after it has had its turn, and once more to be sure.
+restore_settled() {
+  sleep 3; restore
+  sleep 5; restore
+}
+
+watch() {
+  restore_settled
+
+  gdbus monitor --system --dest org.freedesktop.UPower --object-path /org/freedesktop/UPower |
+    while read -r line; do
+      [[ $line == *"'OnBattery'"* ]] && restore_settled
+    done
+}
+
+case "${1:-}" in
+  list) list "${2:-}" ;;
+  set) set_profile "${2:-}" "${3:-}" ;;
+  restore) restore ;;
+  watch) watch ;;
+  *) sed -n '6,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 1 ;;
+esac

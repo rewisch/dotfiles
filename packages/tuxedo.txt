@@ -1,0 +1,3 @@
+# TUXEDO laptops only
+tuxedo-control-center-bin
+tuxedo-drivers-nocompatcheck-dkms

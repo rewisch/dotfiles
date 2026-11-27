@@ -1,0 +1,378 @@
+#!/bin/bash
+
+# Keep cloned Omarchy shell plugins (omarchy plugin clone) in step with upstream.
+#
+# For every clone under ~/.config/omarchy/plugins whose manifest carries
+# omarchy.clonedFrom, a pristine copy of the upstream plugin as it looked when
+# the clone was made (the "base") is kept in $STATE_DIR/<clone-id>/base. When
+# upstream changes, a 3-way merge (base -> new upstream, base -> your clone)
+# is applied. Clean merges go live, with a backup of the previous clone.
+# Conflicted merges never go live: they are parked in pending/ until resolved.
+#
+# Runs from the post-update and post-boot hooks; see `omarchy-clone-sync help`.
+
+set -euo pipefail
+
+PLUGINS_DIR="$HOME/.config/omarchy/plugins"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-clone-sync"
+CATALOG_CMD="${CLONE_SYNC_CATALOG:-omarchy-plugin-catalog}"
+QUIET_NOTIFY="${CLONE_SYNC_NO_NOTIFY:-0}"
+KEEP_BACKUPS=5
+
+log() { echo "omarchy-clone-sync: $*"; }
+fail() { echo "omarchy-clone-sync: $*" >&2; exit 1; }
+
+notify() {
+  log "$1: $2"
+  [[ $QUIET_NOTIFY == 1 ]] && return 0
+  omarchy-notification-send -g 󰐱 "$1" "$2" >/dev/null 2>&1 || true
+}
+
+omarchy_version() {
+  pacman -Q omarchy 2>/dev/null | awk '{print $2}' || echo unknown
+}
+
+# These two functions mirror omarchy-plugin-clone so the upstream side of the
+# merge carries the same id/name rewrites as the clone itself.
+
+copy_plugin() {
+  local source_dir="$1" manifest="$2" target_dir="$3"
+
+  if [[ ${manifest##*/} == "manifest.json" ]]; then
+    cp -aL "$source_dir/." "$target_dir/"
+    return
+  fi
+
+  cp -aL "$manifest" "$target_dir/manifest.json"
+
+  local source target source_pattern file
+  while IFS=$'\t' read -r source target; do
+    [[ $target != /* && $target != *".."* ]] || fail "invalid clone target path: $target"
+    if [[ -d $source_dir/$source ]]; then
+      mkdir -p "$target_dir/$target"
+      cp -aL "$source_dir/$source/." "$target_dir/$target/"
+    else
+      mkdir -p "$(dirname "$target_dir/$target")"
+      cp -aL "$source_dir/$source" "$target_dir/$target"
+    fi
+
+    if [[ $source != "$target" ]]; then
+      source_pattern=${source//./\\.}
+      while IFS= read -r -d '' file; do
+        sed -i "s|$source_pattern|$target|g" "$file"
+      done < <(rg --files-with-matches --null --fixed-strings "$source" "$target_dir")
+    fi
+  done < <(jq -r '
+    [
+      (.entryPoints[] | {source: ., target: .}),
+      (.omarchy.clonePaths[]? | {source: .source, target: .target})
+    ] | unique_by(.target)[] | [.source, .target] | @tsv
+  ' "$manifest")
+}
+
+update_manifest() {
+  local target_dir="$1" source_id="$2" new_id="$3" display_name="$4"
+  local manifest="$target_dir/manifest.json"
+
+  jq \
+    --arg id "$new_id" \
+    --arg name "$display_name" \
+    --arg sourceId "$source_id" '
+      .id = $id |
+      .name = $name |
+      if (.barWidget | type) == "object" then
+        .barWidget.displayName = $name
+      else
+        .
+      end |
+      .omarchy = (
+        (if (.omarchy | type) == "object" then .omarchy else {} end) +
+        { clonedFrom: $sourceId }
+      ) |
+      del(.omarchy.clonePaths)
+    ' "$manifest" >"$manifest.tmp"
+  mv "$manifest.tmp" "$manifest"
+}
+
+build_upstream() {
+  local source_id="$1" clone_id="$2" out="$3" info source_dir source_manifest source_name
+
+  info=$($CATALOG_CMD | jq -r --arg id "$source_id" '
+    .[] | select(.firstParty and .id == $id)
+    | [.sourceDir, .manifestPath, (.name // .id)] | @tsv
+  ')
+  [[ -n $info ]] || return 1
+  IFS=$'\t' read -r source_dir source_manifest source_name <<<"$info"
+
+  mkdir -p "$out"
+  copy_plugin "$source_dir" "$source_manifest" "$out"
+  update_manifest "$out" "$source_id" "$clone_id" "My $source_name"
+}
+
+# Prints "<clone-id>\t<source-id>\t<dir>" for every clone.
+list_clones() {
+  local dir manifest id source
+  shopt -s nullglob
+  for dir in "$PLUGINS_DIR"/*/; do
+    dir=${dir%/}
+    manifest="$dir/manifest.json"
+    [[ -f $manifest ]] || continue
+    source=$(jq -r '.omarchy.clonedFrom // empty' "$manifest" 2>/dev/null) || continue
+    [[ $source == omarchy.* ]] || continue
+    id=$(jq -r '.id' "$manifest")
+    printf '%s\t%s\t%s\n' "$id" "$source" "$dir"
+  done
+}
+
+find_clone() {
+  local want="$1" id source dir
+  while IFS=$'\t' read -r id source dir; do
+    [[ $id == "$want" ]] && { printf '%s\t%s\t%s\n' "$id" "$source" "$dir"; return 0; }
+  done < <(list_clones)
+  fail "no cloned plugin with id '$want' (see: omarchy-clone-sync status)"
+}
+
+files_in() { [[ -d $1 ]] && (cd "$1" && find . -type f -printf '%P\n') || true; }
+
+same_file() { cmp -s "$1" "$2"; }
+
+install_tree() {
+  local clone_id="$1" live="$2" new_tree="$3"
+  local backups="$STATE_DIR/$clone_id/backups" stamp stage old
+  stamp=$(date +%Y%m%d-%H%M%S)
+  mkdir -p "$backups"
+  cp -a "$live" "$backups/$stamp"
+
+  # Stage inside the plugins dir (dot-prefixed, like omarchy-plugin-clone does)
+  # so the final swap is a same-filesystem rename.
+  stage=$(mktemp -d "$PLUGINS_DIR/.clone-sync.XXXXXX")
+  cp -a "$new_tree/." "$stage/"
+  old="$PLUGINS_DIR/.clone-sync-old.$$"
+  mv "$live" "$old"
+  mv "$stage" "$live"
+  rm -rf "$old"
+
+  ls -1d "$backups"/*/ 2>/dev/null | sort | head -n -"$KEEP_BACKUPS" | xargs -r rm -rf
+  echo "$backups/$stamp"
+}
+
+set_base() {
+  local clone_id="$1" tree="$2" state="$STATE_DIR/$1"
+  mkdir -p "$state"
+  rm -rf "$state/base"
+  cp -a "$tree" "$state/base"
+  omarchy_version >"$state/base.version"
+}
+
+# merge3 <base> <theirs> <yours> <out>: writes merged tree to <out>.
+# Prints conflicting paths (one per line) to stdout.
+merge3() {
+  local base="$1" theirs="$2" yours="$3" out="$4" f b t y
+  cp -a "$yours/." "$out/"
+
+  while IFS= read -r f; do
+    [[ -n $f ]] || continue
+    b="$base/$f" t="$theirs/$f" y="$yours/$f"
+
+    if [[ -f $b && -f $t ]] && same_file "$b" "$t"; then
+      continue
+    fi
+
+    if [[ ! -f $b ]]; then
+      if [[ ! -f $y ]]; then
+        mkdir -p "$(dirname "$out/$f")"; cp -a "$t" "$out/$f"
+      elif ! same_file "$y" "$t"; then
+        echo "$f (added upstream, but you have a different file there)"
+      fi
+      continue
+    fi
+
+    if [[ ! -f $t ]]; then
+      if [[ -f $y ]] && same_file "$y" "$b"; then
+        rm -f "$out/$f"
+      elif [[ -f $y ]]; then
+        echo "$f (deleted upstream, but you modified it)"
+      fi
+      continue
+    fi
+
+    if [[ ! -f $y ]]; then
+      echo "$f (changed upstream, but you deleted it)"
+      continue
+    fi
+
+    if same_file "$y" "$b"; then
+      cp -a "$t" "$out/$f"
+      continue
+    fi
+
+    if ! git merge-file -q -L yours -L base -L upstream "$out/$f" "$b" "$t"; then
+      echo "$f"
+    fi
+  done < <(sort -u <(files_in "$base") <(files_in "$theirs"))
+}
+
+sync_one() {
+  local clone_id="$1" source_id="$2" live="$3"
+  local state="$STATE_DIR/$clone_id" tmp theirs merged conflicts backup
+
+  if [[ -d $state/pending ]]; then
+    notify "Plugin merge pending" "$clone_id still has unresolved conflicts. Run: omarchy-clone-sync status"
+    return
+  fi
+
+  tmp=$(mktemp -d)
+  trap "rm -rf '$tmp'" EXIT
+  theirs="$tmp/upstream"
+
+  if ! build_upstream "$source_id" "$clone_id" "$theirs"; then
+    notify "Plugin upstream missing" "$source_id no longer ships with Omarchy; $clone_id is left as is."
+    return
+  fi
+
+  if [[ ! -d $state/base ]]; then
+    set_base "$clone_id" "$theirs"
+    log "$clone_id: recorded baseline from omarchy $(omarchy_version)"
+    return
+  fi
+
+  if diff -rq "$state/base" "$theirs" >/dev/null; then
+    return
+  fi
+
+  merged="$tmp/merged"
+  mkdir -p "$merged"
+  conflicts=$(merge3 "$state/base" "$theirs" "$live" "$merged")
+
+  if [[ -z $conflicts ]]; then
+    if diff -rq "$live" "$merged" >/dev/null; then
+      set_base "$clone_id" "$theirs"
+      return
+    fi
+    backup=$(install_tree "$clone_id" "$live" "$merged")
+    set_base "$clone_id" "$theirs"
+    notify "Plugin merged" "$source_id changed upstream; merged into $clone_id. Backup: $backup"
+    return
+  fi
+
+  rm -rf "$state/pending" "$state/pending-upstream"
+  cp -a "$merged" "$state/pending"
+  cp -a "$theirs" "$state/pending-upstream"
+  printf '%s\n' "$conflicts" >"$state/pending.conflicts"
+  notify "Plugin merge conflict" "$source_id changed upstream where $clone_id is customized. Your plugin is unchanged. Fix $state/pending, then run: omarchy-clone-sync resolve $clone_id"
+}
+
+cmd_sync() {
+  mkdir -p "$STATE_DIR"
+  exec 9>"$STATE_DIR/.lock"
+  flock 9
+  local id source dir
+  while IFS=$'\t' read -r id source dir; do
+    # Separate process so set -e still applies inside and a failure in one
+    # clone cannot leave another half-merged.
+    "$0" _sync-one "$id" "$source" "$dir" ||
+      notify "Plugin sync failed" "$id: run omarchy-clone-sync sync for details"
+  done < <(list_clones)
+}
+
+cmd_status() {
+  local id source dir state
+  while IFS=$'\t' read -r id source dir; do
+    state="$STATE_DIR/$id"
+    printf '%s  (from %s)\n' "$id" "$source"
+    if [[ -f $state/base.version ]]; then
+      printf '  baseline: omarchy %s\n' "$(cat "$state/base.version")"
+    else
+      printf '  baseline: none yet (recorded on next sync)\n'
+    fi
+    if [[ -d $state/pending ]]; then
+      printf '  PENDING MERGE in %s/pending\n' "$state"
+      sed 's/^/    conflict: /' "$state/pending.conflicts"
+      printf '  after fixing: omarchy-clone-sync resolve %s\n' "$id"
+    fi
+  done < <(list_clones)
+}
+
+cmd_resolve() {
+  local want="${1:-}" line id source dir state backup
+  [[ -n $want ]] || fail "usage: omarchy-clone-sync resolve <clone-id>"
+  line=$(find_clone "$want")
+  IFS=$'\t' read -r id source dir <<<"$line"
+  state="$STATE_DIR/$id"
+  [[ -d $state/pending ]] || fail "$id has no pending merge"
+
+  if rg -l '^(<<<<<<< yours|>>>>>>> upstream)$' "$state/pending" >/dev/null 2>&1; then
+    rg -n '^(<<<<<<< yours|=======|>>>>>>> upstream)$' "$state/pending" >&2 || true
+    fail "conflict markers remain in $state/pending"
+  fi
+
+  backup=$(install_tree "$id" "$dir" "$state/pending")
+  set_base "$id" "$state/pending-upstream"
+  rm -rf "$state/pending" "$state/pending-upstream" "$state/pending.conflicts"
+  log "$id: resolved merge is live (backup: $backup)"
+}
+
+cmd_abort() {
+  local want="${1:-}" line id source dir state
+  [[ -n $want ]] || fail "usage: omarchy-clone-sync abort <clone-id>"
+  line=$(find_clone "$want")
+  IFS=$'\t' read -r id source dir <<<"$line"
+  state="$STATE_DIR/$id"
+  rm -rf "$state/pending" "$state/pending-upstream" "$state/pending.conflicts"
+  log "$id: pending merge discarded; it will be retried on the next sync"
+}
+
+cmd_init() {
+  local want="${1:-}" line id source dir tmp
+  [[ -n $want ]] || fail "usage: omarchy-clone-sync init <clone-id>"
+  line=$(find_clone "$want")
+  IFS=$'\t' read -r id source dir <<<"$line"
+  tmp=$(mktemp -d)
+  build_upstream "$source" "$id" "$tmp/upstream" || { rm -rf "$tmp"; fail "$source is not a built-in plugin"; }
+  set_base "$id" "$tmp/upstream"
+  rm -rf "$tmp"
+  log "$id: baseline set to current upstream (omarchy $(omarchy_version))"
+}
+
+cmd_diff() {
+  local want="${1:-}" line id source dir tmp
+  [[ -n $want ]] || fail "usage: omarchy-clone-sync diff <clone-id> [--upstream]"
+  line=$(find_clone "$want")
+  IFS=$'\t' read -r id source dir <<<"$line"
+  [[ -d $STATE_DIR/$id/base ]] || fail "$id has no baseline yet"
+  if [[ ${2:-} == --upstream ]]; then
+    tmp=$(mktemp -d)
+    build_upstream "$source" "$id" "$tmp/upstream"
+    git diff --no-index "$STATE_DIR/$id/base" "$tmp/upstream" || true
+    rm -rf "$tmp"
+  else
+    git diff --no-index "$STATE_DIR/$id/base" "$dir" || true
+  fi
+}
+
+usage() {
+  cat <<USAGE
+Usage: omarchy-clone-sync <command>
+
+  sync                    Merge upstream changes into every cloned plugin (hooks run this)
+  status                  Show clones, their baselines and any pending merges
+  diff <id> [--upstream]  Your customizations vs. baseline (or upstream changes since baseline)
+  resolve <id>            Install a pending merge after removing its conflict markers
+  abort <id>              Discard a pending merge (retried on next sync)
+  init <id>               Reset the baseline to the current upstream version
+
+State: $STATE_DIR
+USAGE
+}
+
+case "${1:-sync}" in
+  sync) cmd_sync ;;
+  _sync-one) shift; sync_one "$@" ;;
+  status) cmd_status ;;
+  diff) shift; cmd_diff "$@" ;;
+  resolve) shift; cmd_resolve "$@" ;;
+  abort) shift; cmd_abort "$@" ;;
+  init) shift; cmd_init "$@" ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 1 ;;
+esac

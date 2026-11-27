@@ -1,0 +1,41 @@
+#!/bin/bash
+# Safety net for the rice: re-add the hook lines that switch it on if an
+# update or `omarchy refresh` removed them, then re-render generated files.
+# Turning the rice off is done with `rice set enabled off` (or the dialog),
+# never by deleting these lines — a commented-out line also counts as present.
+hypr=~/.config/hypr/hyprland.lua
+foot=~/.config/foot/foot.ini
+bashrc=~/.bashrc
+changed=
+
+if [[ -f ~/.config/hypr/rice.lua && -f $hypr ]] && ! grep -q 'require("hypr.rice")' "$hypr"; then
+  if grep -q '^require("hypr.autostart")$' "$hypr"; then
+    sed -i 's|^require("hypr.autostart")$|&\nrequire("hypr.rice") -- fancy look; comment out to revert|' "$hypr"
+  else
+    printf '\nrequire("hypr.rice") -- fancy look; comment out to revert\n' >>"$hypr"
+  fi
+  changed=1
+fi
+
+if [[ -f $foot ]] && ! grep -q 'rice/generated/foot.ini' "$foot"; then
+  if grep -q '^include=.*/theme/foot.ini$' "$foot"; then
+    sed -i '\|^include=.*/theme/foot.ini$|a include=~/.config/rice/generated/foot.ini' "$foot"
+  else
+    sed -i '0,/^\[main\]$/s||&\ninclude=~/.config/rice/generated/foot.ini|' "$foot"
+  fi
+  changed=1
+fi
+
+if [[ -f $bashrc ]] && ! grep -q 'rice/generated/bash.sh' "$bashrc"; then
+  printf '\n# Rice extras (prompt, greeting) — managed by ~/.local/bin/rice\n[[ -r ~/.config/rice/generated/bash.sh ]] && source ~/.config/rice/generated/bash.sh\n' >>"$bashrc"
+  changed=1
+fi
+
+# Cheap re-render (no wallpaper) so generated files match the current schema.
+# rice only reloads Hyprland when generated/hypr.lua actually changed; this
+# hook runs 2s into login, where a reload would break Omarchy's cursor restore.
+command -v rice >/dev/null && rice apply shell terminal bash visualizer hypr >/dev/null 2>&1
+
+[[ -n $changed ]] && command -v omarchy-notification-send >/dev/null &&
+  omarchy-notification-send -g 󰸌 "Rice restored" "Re-added the fancy look after an update."
+exit 0

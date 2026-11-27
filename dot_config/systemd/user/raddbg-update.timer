@@ -1,0 +1,10 @@
+[Unit]
+Description=Update raddbg every two weeks
+
+[Timer]
+# 1st and 15th of each month; Persistent catches up if the laptop was off.
+OnCalendar=*-*-01,15 10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

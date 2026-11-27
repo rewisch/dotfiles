@@ -1,0 +1,32 @@
+#!/bin/bash
+# Put VS Code's Variables, Watch and Call Stack views into the secondary
+# (right) side bar, Visual-Studio style, leaving Breakpoints in the
+# Run and Debug view on the left. VS Code has no command for this, so the
+# layout is written straight into its view-customization storage.
+# Takes effect after VS Code is fully quit and relaunched. Idempotent.
+set -euo pipefail
+
+db="$HOME/.config/Code/User/globalStorage/state.vscdb"
+key="views.customizations"
+[[ -f $db ]] || { echo "no VS Code state db at $db" >&2; exit 1; }
+
+current=$(sqlite3 -cmd '.timeout 5000' "$db" "select value from ItemTable where key='$key'" || true)
+[[ -z $current ]] && current='{"viewContainerLocations":{},"viewLocations":{},"viewContainerBadgeEnablementStates":{}}'
+
+# Reuse an existing generated right-side container for these views if present,
+# otherwise mint a new one (same id scheme VS Code uses when you drag a view).
+container=$(jq -r '.viewLocations["workbench.debug.callStackView"] // empty' <<<"$current")
+[[ $container == workbench.views.service.auxiliarybar.* ]] || container="workbench.views.service.auxiliarybar.$(uuidgen)"
+
+new=$(jq -c --arg c "$container" '
+  .viewContainerLocations[$c] = 2
+  | .viewLocations["workbench.debug.variablesView"] = $c
+  | .viewLocations["workbench.debug.watchExpressionsView"] = $c
+  | .viewLocations["workbench.debug.callStackView"] = $c
+  | .viewContainerBadgeEnablementStates //= {}
+' <<<"$current")
+
+cp -p "$db" "$db.bak.$(date +%s)"
+sqlite3 -cmd '.timeout 5000' "$db" "insert into ItemTable(key,value) values('$key','${new//\'/\'\'}')"
+echo "applied: $new"
+pgrep -x code >/dev/null 2>&1 || pgrep -f '^/usr/share/code/code$' >/dev/null 2>&1 && echo "VS Code is running: quit it fully (File > Exit) and start it again to see the layout."

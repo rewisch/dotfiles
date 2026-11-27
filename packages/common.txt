@@ -1,0 +1,97 @@
+# Packages on top of Omarchy, installed with yay --needed by
+# run_onchange_before_install-packages.sh. Left out on purpose: kernel/boot
+# (linux, linux-headers, mkinitcpio, efibootmgr, amd-ucode, sudo) and the
+# Omarchy channel packages (omarchy-dev, omarchy-settings-dev, omarchy-keyring:
+# switch channel with Omarchy itself).
+
+# Needed by this dotfiles setup (NAS mount, homeca, hooks, dictation, login theme)
+cifs-utils
+nss
+socat
+wtype
+imagemagick
+age
+chezmoi
+
+# Desktop apps
+1password
+1password-cli
+chromium
+firefox
+spotify
+vlc
+vlc-plugin-ass
+vlc-plugin-ffmpeg
+vlc-plugin-freetype
+mpv
+obs-studio
+kdenlive
+xournalpp
+snapshot
+moonlight-qt
+openai-codex-desktop
+visual-studio-code-bin
+creality-print-bin
+tigervnc
+qt5ct
+noto-fonts-cjk
+ttf-ia-writer
+owe-lockfeed
+cava
+
+# Network / VPN
+tailscale
+proton-vpn-gtk-app
+proton-vpn-cli
+ethtool
+tcpdump
+wireshark-cli
+wget
+
+# Development
+clang
+llvm
+cppcheck
+flawfinder
+valgrind
+nasm
+rustup
+dotnet-sdk
+powershell-bin
+pnpm
+uv
+typst
+lazydocker
+qt6-websockets
+weston
+cage
+xdotool
+jadx
+checkmate
+man-pages
+tree
+ex-vi-compat
+yazi
+wine
+
+# Embedded / keyboards / phone
+arm-none-eabi-binutils
+arm-none-eabi-gcc
+arm-none-eabi-newlib
+avr-binutils
+avr-gcc
+avr-libc
+dfu-programmer
+dfu-util
+android-tools
+heimdall
+
+# Wi-Fi testing
+aircrack-ng
+mdk4
+macchanger
+
+# OCR / images
+tesseract-data-lat
+unpaper
+pngquant

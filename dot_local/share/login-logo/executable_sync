@@ -1,0 +1,200 @@
+#!/bin/bash
+# Keeps the "rwietl" boot (Plymouth) and login (SDDM) themes in step with
+# Omarchy's stock ones: stock theme + our logo + the power menu overlay.
+#
+# Installed to /usr/local/lib/rwietl-login-theme/ by ~/.local/share/login-logo/apply.
+# pacman hooks run it as root, so everything it reads is root-owned.
+#
+#   sync pre     pacman hook, before the initramfs rebuild hook: regenerate the
+#                themes if Omarchy's sources changed and re-select them
+#   sync post    pacman hook, after it: rebuild the boot images if the Plymouth
+#                theme changed and nothing else rebuilt them
+#   sync force [kernel-package...]   regenerate, install and rebuild now
+#   sync check   (any user) print ok | stale | incompatible
+
+set -euo pipefail
+
+name=rwietl
+src=/usr/local/lib/rwietl-login-theme
+upstream=/usr/share/omarchy/default
+plymouth_dest=/usr/share/plymouth/themes/$name
+sddm_dest=/usr/share/sddm/themes/$name
+sddm_conf=/etc/sddm.conf.d/zz-$name-theme.conf
+sddm_stock_conf=/etc/sddm.conf.d/10-wayland.conf
+greeter_stock_config=/usr/share/sddm/hyprland.lua
+greeter_config=$src/sddm-hyprland.lua
+uki_dir=/boot/EFI/Linux
+marker=/run/rwietl-login-theme.rebuild
+font="JetBrainsMono Nerd Font 13"
+
+# What overlay.script calls or reads in Omarchy's stock Plymouth script. If any
+# of it disappears the overlay would break the prompt, so the installed theme
+# is kept as it is until the overlay has been adapted.
+overlay_needs=(
+  "fun refresh_callback("
+  "fun display_normal_callback("
+  "fun display_password_callback("
+  "fun display_message_callback("
+  "fun hide_message_callback("
+  "fun hide_password_dialog("
+  "fun stop_fake_progress("
+  "fun hide_progress_bar("
+  "entry.image = "
+  "entry.y = "
+)
+
+compatible() {
+  local need
+  for need in "${overlay_needs[@]}"; do
+    grep -qF -- "$need" "$upstream/plymouth/omarchy.script" || return 1
+  done
+}
+
+build_plymouth() {
+  local out=$build/plymouth
+  mkdir -p "$out"
+  cp "$upstream"/plymouth/*.png "$src"/lpm-*.png "$out/"
+  cp "$src/logo.png" "$out/logo.png"
+  cat "$upstream/plymouth/omarchy.script" "$src/overlay.script" >"$out/$name.script"
+  sed -e "s#^Name=.*#Name=$name#" \
+    -e "s#^ImageDir=.*#ImageDir=$plymouth_dest#" \
+    -e "s#^ScriptFile=.*#ScriptFile=$plymouth_dest/$name.script#" \
+    -e "s#^\(Monospace\)\?Font=.*#\1Font=$font#" \
+    "$upstream/plymouth/omarchy.plymouth" >"$out/$name.plymouth"
+  grep -qxF "ScriptFile=$plymouth_dest/$name.script" "$out/$name.plymouth"
+  grep -qxF "ImageDir=$plymouth_dest" "$out/$name.plymouth"
+
+  # A script that fails to parse would drop the boot screen to Plymouth's text
+  # fallback, so check it with the installed parser.
+  python3 - "$out/$name.script" <<'EOF'
+import ctypes, sys
+lib = ctypes.CDLL("/usr/lib/plymouth/script.so")
+lib.script_parse_file.restype = ctypes.c_void_p
+lib.script_parse_file.argtypes = [ctypes.c_char_p]
+sys.exit(0 if lib.script_parse_file(sys.argv[1].encode()) else 1)
+EOF
+}
+
+build_sddm() {
+  local out=$build/sddm
+  mkdir -p "$out"
+  cp "$upstream"/sddm/omarchy/* "$out/"
+  cp "$src/logo.png" "$out/logo.png"
+  sed -i "s#^Name=.*#Name=$name#" "$out/metadata.desktop"
+  [[ -f $out/Main.qml ]]
+}
+
+# Our SDDM drop-in: the theme, plus Omarchy's greeter compositor command
+# pointed at our Hyprland config (stock config + keyboard layout). If Omarchy
+# stops launching the greeter that way, only the theme is set and the greeter
+# runs with the stock config.
+build_sddm_conf() {
+  local command
+  printf '[Theme]\nCurrent=%s\n' "$name" >"$build/sddm.conf"
+  command=$(sed -n "s#^CompositorCommand=\(.*\)$greeter_stock_config\(.*\)\$#CompositorCommand=\1$greeter_config\2#p" "$sddm_stock_conf" 2>/dev/null | head -n 1)
+  if [[ -n $command && -f $greeter_config && -f $greeter_stock_config ]]; then
+    printf '\n[Wayland]\n%s\n' "$command" >>"$build/sddm.conf"
+  fi
+}
+
+# Every built file is present and identical in the destination.
+same() {
+  local file
+  for file in "$1"/*; do
+    cmp -s "$file" "$2/${file##*/}" || return 1
+  done
+}
+
+publish() {
+  install -d -o root -g root -m 755 "$2"
+  install -o root -g root -m 644 "$1"/* "$2/"
+}
+
+sync_themes() {
+  local force=$1
+
+  if compatible; then
+    build_plymouth
+    if [[ $force == 1 ]] || ! same "$build/plymouth" "$plymouth_dest"; then
+      publish "$build/plymouth" "$plymouth_dest"
+      : >"$marker"
+    fi
+  else
+    echo "rwietl-login-theme: Omarchy's Plymouth script changed in a way overlay.script does not handle; keeping the installed boot theme" >&2
+    [[ $force == 0 ]]
+  fi
+
+  # Upgrading omarchy-settings copies Theme=omarchy over plymouthd.conf.
+  if [[ -f $plymouth_dest/$name.plymouth && $(plymouth-set-default-theme) != "$name" ]]; then
+    plymouth-set-default-theme "$name"
+  fi
+
+  build_sddm
+  if [[ $force == 1 ]] || ! same "$build/sddm" "$sddm_dest"; then
+    publish "$build/sddm" "$sddm_dest"
+  fi
+  build_sddm_conf
+  if ! cmp -s "$build/sddm.conf" "$sddm_conf"; then
+    install -o root -g root -m 644 "$build/sddm.conf" "$sddm_conf"
+  fi
+}
+
+rebuild_images() {
+  if command -v limine-mkinitcpio >/dev/null; then
+    limine-mkinitcpio "$@"
+  else
+    mkinitcpio -P
+  fi
+}
+
+build=$(mktemp -d /tmp/rwietl-login-theme.XXXXXXXX)
+trap '[[ -d $build ]] && rm -rf -- "$build"' EXIT
+
+case ${1:-} in
+pre)
+  # Never fail the pacman transaction; on any error the installed theme stays.
+  set +e
+  (
+    set -e
+    sync_themes 0
+  )
+  (($? == 0)) || echo "rwietl-login-theme: sync failed, keeping the installed themes" >&2
+  exit 0
+  ;;
+post)
+  [[ -e $marker ]] || exit 0
+  stale=0
+  shopt -s nullglob
+  images=("$uki_dir"/*.efi)
+  ((${#images[@]})) || stale=1
+  for image in "${images[@]}"; do
+    [[ $image -nt $marker ]] || stale=1
+  done
+  rm -f -- "$marker"
+  if ((stale)); then
+    rebuild_images || echo "rwietl-login-theme: boot image rebuild failed" >&2
+  fi
+  exit 0
+  ;;
+force)
+  shift
+  sync_themes 1
+  rm -f -- "$marker"
+  rebuild_images "$@"
+  ;;
+check)
+  if ! compatible; then
+    echo incompatible
+  elif build_plymouth >/dev/null 2>&1 && build_sddm && same "$build/plymouth" "$plymouth_dest" &&
+    same "$build/sddm" "$sddm_dest" && build_sddm_conf && cmp -s "$build/sddm.conf" "$sddm_conf" &&
+    [[ $(plymouth-set-default-theme) == "$name" ]]; then
+    echo ok
+  else
+    echo stale
+  fi
+  ;;
+*)
+  echo "Usage: sync pre | post | force [kernel-package...] | check" >&2
+  exit 2
+  ;;
+esac

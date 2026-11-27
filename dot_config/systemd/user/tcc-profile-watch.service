@@ -1,0 +1,11 @@
+[Unit]
+Description=Re-apply remembered TUXEDO Control Center profile on AC/battery change
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/tcc-profile watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

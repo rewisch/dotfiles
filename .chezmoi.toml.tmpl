@@ -1,4 +1,20 @@
+{{- /* Hardware facts, detected on `chezmoi init` (re-run it after hardware changes). */ -}}
+{{- $vendor := "" -}}
+{{- if stat "/sys/class/dmi/id/sys_vendor" -}}
+{{-   $vendor = include "/sys/class/dmi/id/sys_vendor" | trim -}}
+{{- end -}}
+{{- $tuxedo := contains "TUXEDO" (upper $vendor) -}}
+{{- $npu := and (stat "/sys/module/amdxdna") (stat "/dev/accel/accel0") | not | not -}}
+{{- $scale := promptStringOnce . "monitorScale" "Monitor scale of this machine (e.g. 1.6)" "1" -}}
 encryption = "age"
 [age]
     identity = "~/.config/chezmoi/key.txt"
     recipient = "age1q5rsr9kvpex4dsxdtjq6c92mhk7q070geqqpjnv8hdeq6jft6umq3lhft8"
+
+[data]
+    # TUXEDO laptop: Control Center power panel (rwietl.power, tcc-profile), clevo blacklist
+    tuxedo = {{ $tuxedo }}
+    # AMD XDNA NPU: npu-dictate, Hey Jarvis wake word, FastFlowLM, memlock drop-ins
+    npu = {{ $npu }}
+    # Hyprland monitor scale (also WINIT_X11_SCALE_FACTOR for the *craft apps)
+    monitorScale = {{ $scale | quote }}

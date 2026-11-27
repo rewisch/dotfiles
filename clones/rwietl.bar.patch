@@ -1,0 +1,107 @@
+--- a/Bar.qml	2026-11-24 17:41:54.000000000 +0100
++++ b/Bar.qml	2026-11-15 08:07:38.527941709 +0100
+@@ -72,7 +72,28 @@
+   property color themeContrastForeground: Commons.Color.background
+   property color transparentForeground: Commons.Color.bar.text
+   property color foreground: themeForeground
+-  property color barForeground: useTransparentForeground ? transparentForeground : themeForeground
++  // Rice: a floating bar draws its own translucent theme background, so it
++  // keeps the theme foreground instead of the wallpaper-contrast one.
++  property color barForeground: (useTransparentForeground && !riceFloat) ? transparentForeground : themeForeground
++
++  // Rice floating geometry, from ~/.config/rice/generated/shell.json (written
++  // by ~/.local/bin/rice). Missing or off renders exactly like the stock bar.
++  property var riceBar: ({})
++  readonly property bool riceFloat: riceBar.on === true
++  readonly property int riceGap: riceFloat ? Math.max(0, riceBar.gap || 0) : 0
++  readonly property int riceRadius: riceFloat ? Math.max(0, riceBar.radius || 0) : 0
++  readonly property real riceOpacity: riceFloat ? Math.max(0, Math.min(100, riceBar.opacity === undefined ? 100 : riceBar.opacity)) / 100 : 1
++
++  FileView {
++    path: Quickshell.env("HOME") + "/.config/rice/generated/shell.json"
++    watchChanges: true
++    printErrors: false
++    onFileChanged: reload()
++    onLoaded: {
++      try { root.riceBar = JSON.parse(text()).bar || {} } catch (e) { root.riceBar = {} }
++    }
++    onLoadFailed: root.riceBar = {}
++  }
+   property bool foregroundAnimationEnabled: true
+   property color background: Commons.Color.bar.background
+   readonly property color glassBackground: Qt.rgba(background.r, background.g, background.b, Math.min(background.a, 0.35))
+@@ -1680,7 +1701,8 @@
+     // An explicit zone instead of Auto: the reserved area stays the strip's
+     // thickness though the window spans its screen.
+     exclusionMode: root.barHidden ? ExclusionMode.Ignore : ExclusionMode.Normal
+-    exclusiveZone: thickness
++    // Rice: a floating bar reserves its gap to the screen edge as well.
++    exclusiveZone: thickness + root.riceGap
+ 
+     // While this window's widget or bar-move drag is live, the whole surface
+     // takes input (mask below), so the pointer never leaves the bar surface
+@@ -1772,21 +1794,40 @@
+     }
+ 
+     // The bar itself, along its screen edge.
++    // Rice: when the bar floats, the strip also spans the gap between the
++    // screen edge and the pill, so the exclusive zone and the input region
++    // cover the gap too (see exclusiveZone above); the pill sits inset in it.
+     Item {
+       id: barStrip
+ 
+-      x: root.position === "right" ? parent.width - barWindow.thickness : 0
+-      y: root.position === "bottom" ? parent.height - barWindow.thickness : 0
+-      width: root.vertical ? barWindow.thickness : parent.width
+-      height: root.vertical ? parent.height : barWindow.thickness
++      readonly property int extent: barWindow.thickness + root.riceGap
++      x: root.position === "right" ? parent.width - extent : 0
++      y: root.position === "bottom" ? parent.height - extent : 0
++      width: root.vertical ? extent : parent.width
++      height: root.vertical ? parent.height : extent
+ 
+       Rectangle {
+         anchors.fill: parent
+-        color: root.transparent ? "transparent" : (root.glassy ? root.glassBackground : root.background)
++        color: (root.transparent || root.riceFloat) ? "transparent" : (root.glassy ? root.glassBackground : root.background)
+       }
+ 
+-      Loader {
++      // Rice: the floating pill, inset from the screen edge and the sides.
++      Rectangle {
++        id: ricePill
++        visible: root.riceFloat
+         anchors.fill: parent
++        anchors.topMargin: root.position !== "bottom" ? root.riceGap : 0
++        anchors.bottomMargin: root.position !== "top" ? root.riceGap : 0
++        anchors.leftMargin: root.position !== "right" ? root.riceGap : 0
++        anchors.rightMargin: root.position !== "left" ? root.riceGap : 0
++        radius: Math.min(root.riceRadius, Math.min(width, height) / 2)
++        color: Qt.rgba(root.background.r, root.background.g, root.background.b, root.riceOpacity)
++        border.width: 1
++        border.color: Qt.rgba(root.barForeground.r, root.barForeground.g, root.barForeground.b, 0.14)
++      }
++
++      Loader {
++        anchors.fill: root.riceFloat ? ricePill : parent
+         sourceComponent: root.vertical ? verticalBar : horizontalBar
+       }
+     }
+@@ -1886,7 +1927,7 @@
+           window: barWindow
+           pool: horizontalPool
+           anchors.left: parent.left
+-          anchors.leftMargin: Style.space(8)
++          anchors.leftMargin: Style.space(8) + root.riceRadius / 3
+           anchors.verticalCenter: parent.verticalCenter
+         }
+ 
+@@ -1895,7 +1936,7 @@
+           pool: horizontalPool
+           id: rightModules
+           anchors.right: parent.right
+-          anchors.rightMargin: Style.space(8)
++          anchors.rightMargin: Style.space(8) + root.riceRadius / 3
+           anchors.verticalCenter: parent.verticalCenter
+         }
+ 

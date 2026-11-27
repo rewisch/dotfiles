@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep 192.168.0.0/16 LAN traffic on the LAN link (ahead of Tailscale and Proton VPN)
+After=network-pre.target
+Before=network.target NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/vpn-lan-bypass add
+ExecStop=/usr/local/sbin/vpn-lan-bypass del
+
+[Install]
+WantedBy=multi-user.target

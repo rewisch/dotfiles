@@ -1,0 +1,3 @@
+#!/bin/bash
+# Re-check pending packages so the rwietl.updates bar badge clears after an update.
+omarchy-shell -q rwietl.updates refresh 2>/dev/null || true

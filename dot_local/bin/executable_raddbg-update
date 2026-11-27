@@ -1,0 +1,43 @@
+#!/bin/bash
+# Pull the raddebugger repo and, if it changed since the last installed build,
+# make a release build and install it to ~/.local/bin/raddbg.
+# Run on a schedule by raddbg-update.timer (systemctl --user).
+set -euo pipefail
+
+repo="$HOME/src/raddebugger"
+# raddbg's own "Install To System" setting manages ~/.local/bin/raddbg as a
+# symlink and unlinks it on uninstall, so the real binary must live elsewhere.
+bin="$HOME/.local/lib/raddbg/raddbg"
+link="$HOME/.local/bin/raddbg"
+stamp="${XDG_STATE_HOME:-$HOME/.local/state}/raddbg-update/built-commit"
+
+notify() { notify-send -a raddbg-update "$@" 2>/dev/null || true; }
+trap 'notify -u critical "raddbg update failed" "See: journalctl --user -u raddbg-update"' ERR
+
+cd "$repo"
+
+# The timer can fire right after login (Persistent=true), before the network is up.
+for _ in {1..30}; do
+  git ls-remote -q origin HEAD >/dev/null 2>&1 && break
+  sleep 10
+done
+
+git pull --ff-only
+head=$(git rev-parse HEAD)
+[[ -x "$bin" ]] && ln -sfn "$bin" "$link"
+
+# Compare against the last commit that was built *and* installed, so a failed
+# build is retried on the next run instead of being skipped.
+if [[ -x "$bin" && -f "$stamp" && "$(<"$stamp")" == "$head" ]]; then
+  echo "raddbg is up to date ($head)"
+  exit 0
+fi
+
+./build.sh release
+install -Dm755 build/raddbg "$bin"
+ln -sfn "$bin" "$link"
+mkdir -p "$(dirname "$stamp")"
+echo "$head" >"$stamp"
+
+echo "raddbg installed at $head"
+notify "raddbg updated" "Built and installed $(git describe --always)"

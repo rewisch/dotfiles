@@ -1,0 +1,574 @@
+#!/usr/bin/env python3
+"""rice — toggle and tune the desktop "rice" (fancy look) layers.
+
+Settings live in ~/.config/rice/rice.json. Every feature is optional and
+renders into its own generated file, so turning one off simply stops it
+from being emitted:
+
+  ~/.config/rice/generated/hypr.lua     read by ~/.config/hypr/rice.lua
+  ~/.config/rice/generated/foot.ini     included from ~/.config/foot/foot.ini
+  ~/.config/rice/generated/bash.sh      sourced from ~/.bashrc
+  ~/.config/rice/generated/shell.json   read by the rwietl.bar / rwietl.lock clones
+
+Usage:
+  rice get                       print settings, schema and status as JSON
+  rice set <feature.key> <val>   change a setting and apply it
+  rice toggle <feature>          flip a feature on/off and apply it
+  rice apply [area...]           re-render (areas: hypr terminal bash shell wallpaper bar lock)
+  rice reset                     restore default settings
+  rice wallpaper [--new]         (re)generate the theme wallpaper
+"""
+
+import copy
+import json
+import math
+import os
+import random
+import shutil
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+CONF_DIR = os.path.join(HOME, ".config/rice")
+GEN_DIR = os.path.join(CONF_DIR, "generated")
+WALL_DIR = os.path.join(CONF_DIR, "wallpapers")
+SETTINGS = os.path.join(CONF_DIR, "rice.json")
+THEME_DIR = os.path.join(HOME, ".local/state/omarchy/current/theme")
+STARSHIP_RICE = os.path.join(CONF_DIR, "starship.toml")
+
+# Schema: feature -> metadata + typed parameters. The dialog renders from this,
+# so adding a feature here is enough to get a control for it.
+SCHEMA = [
+    {"id": "corners", "group": "Windows", "label": "Rounded corners", "icon": "󰢡",
+     "description": "Soft, rounded window corners",
+     "params": [{"key": "radius", "label": "Radius", "type": "int", "min": 2, "max": 30, "default": 12}]},
+    {"id": "gaps", "group": "Windows", "label": "Roomy gaps", "icon": "󰕰",
+     "description": "Space between windows and around the screen edge",
+     "params": [{"key": "inner", "label": "Between windows", "type": "int", "min": 0, "max": 30, "default": 6},
+                {"key": "outer", "label": "Screen edge", "type": "int", "min": 0, "max": 60, "default": 14}]},
+    {"id": "border", "group": "Windows", "label": "Gradient border", "icon": "󰝤",
+     "description": "Theme-colored gradient around the focused window",
+     "params": [{"key": "width", "label": "Width", "type": "int", "min": 1, "max": 8, "default": 3},
+                {"key": "spin", "label": "Spin (redraws at 120 Hz, ~8 W idle)", "type": "bool", "default": False},
+                {"key": "seconds", "label": "Seconds per turn", "type": "int", "min": 2, "max": 30, "default": 6}]},
+    {"id": "glow", "group": "Windows", "label": "Glow", "icon": "󰛨",
+     "description": "Accent halo around the focused window (off = classic drop shadow)",
+     "params": [{"key": "accent", "label": "Accent colored", "type": "bool", "default": True},
+                {"key": "size", "label": "Size", "type": "int", "min": 4, "max": 60, "default": 28},
+                {"key": "intensity", "label": "Intensity %", "type": "int", "min": 5, "max": 100, "default": 33}]},
+    {"id": "blur", "group": "Windows", "label": "Frosted blur", "icon": "󰂵",
+     "description": "Blur behind see-through windows, bar and menus",
+     "params": [{"key": "size", "label": "Strength", "type": "int", "min": 1, "max": 15, "default": 6},
+                {"key": "passes", "label": "Smoothness", "type": "int", "min": 1, "max": 5, "default": 3},
+                {"key": "shell", "label": "Blur bar and menus", "type": "bool", "default": True}]},
+    {"id": "focus", "group": "Windows", "label": "Focus dimming", "icon": "󰌁",
+     "description": "Fade and dim the windows you are not using",
+     "params": [{"key": "dim", "label": "Dim %", "type": "int", "min": 0, "max": 40, "default": 6},
+                {"key": "opacity", "label": "Inactive opacity %", "type": "int", "min": 60, "max": 100, "default": 94}]},
+
+    {"id": "bounce", "group": "Motion", "label": "Bouncy windows", "icon": "󰖲",
+     "description": "Windows pop open with a little overshoot",
+     "params": [{"key": "speed", "label": "Speed %", "type": "int", "min": 40, "max": 250, "default": 100}]},
+    {"id": "workspaces", "group": "Motion", "label": "Workspace slide", "icon": "󰹳",
+     "description": "Animate workspace switches",
+     "params": [{"key": "style", "label": "Style", "type": "choice", "default": "slidefade",
+                 "choices": ["slide", "slidefade", "slidevert", "slidefadevert", "fade"]}]},
+
+    {"id": "terminal", "group": "Terminal", "label": "Glass terminal", "icon": "",
+     "description": "See-through foot terminal with blur behind it",
+     "params": [{"key": "opacity", "label": "Opacity %", "type": "int", "min": 50, "max": 100, "default": 86}]},
+    {"id": "greeting", "group": "Terminal", "label": "Fetch greeting", "icon": "󰣇",
+     "description": "System info (fastfetch) when a new terminal opens",
+     "params": []},
+    {"id": "prompt", "group": "Terminal", "label": "Powerline prompt", "icon": "",
+     "description": "Theme-colored starship prompt with segments",
+     "params": []},
+    {"id": "visualizer", "group": "Terminal", "label": "Audio visualizer", "icon": "󰎈",
+     "description": "SUPER+ALT+V opens cava in theme colors",
+     "params": []},
+
+    {"id": "wallpaper", "group": "Desktop", "label": "Aurora wallpaper", "icon": "󰸉",
+     "description": "Generated wallpaper in the current theme's colors",
+     "params": [{"key": "style", "label": "Style", "type": "choice", "default": "aurora",
+                 "choices": ["aurora", "nebula", "dusk"]},
+                {"key": "grain", "label": "Film grain", "type": "bool", "default": True}],
+     "actions": [{"id": "new", "label": "Shuffle"}]},
+    {"id": "bar", "group": "Desktop", "label": "Floating bar", "icon": "󱂩",
+     "description": "Rounded bar that floats off the screen edge",
+     "params": [{"key": "gap", "label": "Edge gap", "type": "int", "min": 2, "max": 30, "default": 8},
+                {"key": "radius", "label": "Radius", "type": "int", "min": 0, "max": 30, "default": 12},
+                {"key": "opacity", "label": "Opacity %", "type": "int", "min": 0, "max": 100, "default": 72}]},
+    {"id": "overview", "group": "Desktop", "label": "Workspace overview", "icon": "󰕮",
+     "description": "SUPER+ALT+O or 0: all workspaces with live previews; drag windows between them",
+     "params": []},
+    {"id": "lock", "group": "Desktop", "label": "Clock lock screen", "icon": "󰌾",
+     "description": "Big clock and date above the password field",
+     "params": [{"key": "seconds", "label": "Show seconds", "type": "bool", "default": False}]},
+]
+
+DEFAULT_ON = {"corners", "gaps", "border", "glow", "blur", "focus", "bounce", "workspaces", "terminal", "overview"}
+
+
+def defaults():
+    d = {"enabled": True, "features": {}}
+    for f in SCHEMA:
+        d["features"][f["id"]] = {"on": f["id"] in DEFAULT_ON}
+        for p in f["params"]:
+            d["features"][f["id"]][p["key"]] = p["default"]
+    d["state"] = {}
+    return d
+
+
+def feature(fid):
+    return next(f for f in SCHEMA if f["id"] == fid)
+
+
+def load():
+    d = defaults()
+    try:
+        with open(SETTINGS) as fh:
+            saved = json.load(fh)
+    except (OSError, ValueError):
+        return d
+    d["enabled"] = bool(saved.get("enabled", True))
+    d["state"] = saved.get("state", {})
+    for fid, vals in saved.get("features", {}).items():
+        if fid in d["features"] and isinstance(vals, dict):
+            d["features"][fid].update(vals)
+    return d
+
+
+def save(d):
+    os.makedirs(CONF_DIR, exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(d, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, SETTINGS)
+
+
+def effective(d):
+    """Feature values with the master switch folded into every `on`."""
+    out = copy.deepcopy(d["features"])
+    for v in out.values():
+        v["on"] = bool(d["enabled"] and v.get("on"))
+    return out
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def run(*cmd, quiet=True):
+    try:
+        return subprocess.run(cmd, check=False, text=True,
+                              stdout=subprocess.PIPE if quiet else None,
+                              stderr=subprocess.DEVNULL if quiet else None)
+    except FileNotFoundError:
+        return None
+
+
+PARTNER_KEYS = ["color5", "magenta", "color2", "blue", "color6", "cyan", "green", "color3", "red", "yellow"]
+
+
+def theme_palette():
+    """Accent first, then distinct partner colors, for either colors.toml schema."""
+    c = theme_colors()
+    accent = c.get("accent") or c.get("color4") or "ffffff"
+    pal = [accent]
+    for k in PARTNER_KEYS:
+        v = c.get(k)
+        if v and v.lower() not in (p.lower() for p in pal):
+            pal.append(v)
+    while len(pal) < 3:
+        pal.append(pal[-1])
+    return pal
+
+
+def theme_colors():
+    c = {}
+    try:
+        with open(os.path.join(THEME_DIR, "colors.toml")) as fh:
+            for line in fh:
+                if "=" in line and '"#' in line:
+                    k, v = line.split("=", 1)
+                    c[k.strip()] = v.strip().strip('"').lstrip("#")[:6]
+    except OSError:
+        pass
+    return c
+
+
+# --------------------------------------------------------------------- render
+
+
+def lua_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f'["{k}"] = {lua_value(x)}' for k, x in v.items()) + " }"
+    return json.dumps(str(v))
+
+
+def render_hypr(d):
+    path = os.path.join(GEN_DIR, "hypr.lua")
+    text = ("-- Generated by ~/.local/bin/rice. Edit with `rice set` or the Rice dialog.\nreturn "
+            + lua_value(effective(d)) + "\n")
+    try:
+        with open(path) as fh:
+            if fh.read() == text:
+                # Unchanged: never reload for nothing. A reload during login
+                # wipes Omarchy's pending startup-cursor restore (its Lua state
+                # does not survive a reload), leaving an invisible cursor.
+                return
+    except OSError:
+        pass
+    write(path, text)
+    run("hyprctl", "reload")
+
+
+def render_terminal(d):
+    t = effective(d)["terminal"]
+    body = "# Generated by ~/.local/bin/rice.\n"
+    if t["on"]:
+        body += "[colors-dark]\nalpha=%.2f\n" % (t["opacity"] / 100)
+    write(os.path.join(GEN_DIR, "foot.ini"), body)
+
+
+STARSHIP_TEMPLATE = """# Generated by ~/.local/bin/rice from the current theme colors.
+add_newline = true
+command_timeout = 200
+format = \"\"\"[\\ue0b6](fg:#{a})[ 󰣇 ](bg:#{a} fg:#{bg})[\\ue0b0](fg:#{a} bg:#{b})$directory[\\ue0b0](fg:#{b} bg:#{c})$git_branch$git_status[\\ue0b4](fg:#{c})$cmd_duration $character\"\"\"
+
+[directory]
+style = "bg:#{b} fg:#{bg} bold"
+format = "[ $path ]($style)"
+truncation_length = 3
+truncation_symbol = "…/"
+
+[git_branch]
+symbol = "\\ue0a0"
+style = "bg:#{c} fg:#{bg}"
+format = "[ $symbol $branch ]($style)"
+
+[git_status]
+style = "bg:#{c} fg:#{bg}"
+format = "[$all_status$ahead_behind ]($style)"
+stashed    = " \\uf187"
+staged     = " \\uf00c${{count}}"
+modified   = " \\uf040${{count}}"
+deleted    = " \\uf1f8${{count}}"
+renamed    = " \\uf0ec${{count}}"
+untracked  = " \\uf059${{count}}"
+conflicted = " \\uf071${{count}}"
+ahead      = " \\u21e1${{count}}"
+behind     = " \\u21e3${{count}}"
+diverged   = " \\u21e1${{ahead_count}}\\u21e3${{behind_count}}"
+
+[cmd_duration]
+min_time = 2000
+format = " [ $duration](italic #{a})"
+
+[character]
+success_symbol = "[❯](bold #{a})"
+error_symbol = "[❯](bold #{err})"
+"""
+
+
+def render_bash(d):
+    e = effective(d)
+    lines = ["# Generated by ~/.local/bin/rice. Sourced from ~/.bashrc."]
+    if e["prompt"]["on"]:
+        c, pal = theme_colors(), theme_palette()
+        write(STARSHIP_RICE, STARSHIP_TEMPLATE.format(
+            a=pal[0], b=pal[1], c=pal[2],
+            bg=c.get("background", "060d1f"), err=c.get("color1") or c.get("red") or "e95c4b"))
+        lines.append(f'export STARSHIP_CONFIG="{STARSHIP_RICE}"')
+    if e["greeting"]["on"]:
+        # Only in a fresh top-level terminal: not in tmux panes, subshells or IDEs.
+        lines.append('if [[ -z $RICE_GREETED && -z $TMUX && $SHLVL -le 2 && $TERM_PROGRAM != vscode ]] && command -v fastfetch >/dev/null; then')
+        lines.append('  export RICE_GREETED=1; fastfetch')
+        lines.append('fi')
+    write(os.path.join(GEN_DIR, "bash.sh"), "\n".join(lines) + "\n")
+
+
+def render_shell(d):
+    e = effective(d)
+    write(os.path.join(GEN_DIR, "shell.json"), json.dumps({"bar": e["bar"], "lock": e["lock"]}, indent=2) + "\n")
+
+
+def plugin_enable(pid):
+    run("omarchy-plugin-enable", pid)
+
+
+def apply_bar(d):
+    on = effective(d)["bar"]["on"]
+    plugin_dir = os.path.join(HOME, ".config/omarchy/plugins/rwietl.bar")
+    if on and os.path.isdir(plugin_dir):
+        run("omarchy-bar", "use", "rwietl.bar")
+    elif not on:
+        run("omarchy-bar", "use", "omarchy.bar")
+
+
+def apply_lock(d):
+    on = effective(d)["lock"]["on"]
+    plugin_dir = os.path.join(HOME, ".config/omarchy/plugins/rwietl.lock")
+    if on and os.path.isdir(plugin_dir):
+        plugin_enable("rwietl.lock")
+    elif not on:
+        plugin_enable("omarchy.lock")
+
+
+def apply_overview(d):
+    on = effective(d)["overview"]["on"]
+    if os.path.isdir(os.path.join(HOME, ".config/omarchy/plugins/rwietl.overview")):
+        run("omarchy-plugin-enable" if on else "omarchy-plugin-disable", "rwietl.overview")
+
+
+def current_background():
+    path = os.path.realpath(os.path.join(HOME, ".local/state/omarchy/current/background"))
+    return path if os.path.isfile(path) else ""
+
+
+def screen_size():
+    r = run("hyprctl", "monitors", "-j")
+    w, h = 2560, 1600
+    try:
+        for m in json.loads(r.stdout):
+            w = max(w, int(m["width"]))
+            h = max(h, int(m["height"]))
+    except Exception:
+        pass
+    return w, h
+
+
+def generate_wallpaper(d, new_seed=False):
+    f = d["features"]["wallpaper"]
+    st = d["state"]
+    if new_seed or "wallpaper_seed" not in st:
+        st["wallpaper_seed"] = random.randint(1, 10**6)
+    rng = random.Random(st["wallpaper_seed"])
+    c = theme_colors()
+    bg = c.get("background", "101010")
+    palette = theme_palette()[:5]
+    W, H = screen_size()
+    w, h = 640, int(640 * H / W)
+    style = f.get("style", "aurora")
+
+    cmd = ["magick", "-size", f"{w}x{h}", f"xc:#{bg}"]
+    if style == "aurora":
+        # Glowing ribbons (a wide soft halo plus a bright core, drawn as smooth
+        # bezier paths — dense polylines are pathologically slow in magick),
+        # streaked upward so they read as aurora curtains.
+        def ribbon():
+            y = rng.uniform(0.25, 0.62) * h
+            amp = rng.uniform(0.05, 0.14) * h
+            seg = w / 3
+            d = f"M {-seg / 2:.0f},{y:.0f} C {seg * 0.1:.0f},{y - amp:.0f} {seg * 0.6:.0f},{y + amp:.0f} {seg:.0f},{y:.0f}"
+            for k in range(2, 5):
+                dy = rng.uniform(-amp, amp)
+                d += f" S {seg * (k - 0.4):.0f},{y + dy:.0f} {seg * k:.0f},{y + rng.uniform(-amp, amp) / 2:.0f}"
+            return d
+        for i in range(4):
+            col = palette[i % len(palette)]
+            d = ribbon()
+            for width, blur, alpha in ((rng.randint(40, 70), 24, 0.38), (rng.randint(4, 8), 2.5, 0.85)):
+                cmd += ["(", "-size", f"{w}x{h}", "xc:none", "-stroke", f"#{col}", "-strokewidth", str(width),
+                        "-fill", "none", "-draw", f"path '{d}'", "-blur", f"0x{blur}",
+                        "-channel", "A", "-evaluate", "multiply", f"{alpha:.2f}", "+channel",
+                        ")", "-compose", "screen", "-composite"]
+        # Curtain streaks: squash vertically and stretch back, blended upward.
+        cmd += ["(", "+clone", "-resize", f"{w}x{max(8, h // 16)}!", "-resize", f"{w}x{h}!",
+                "-roll", f"+0-{h // 10}", "-channel", "RGB", "-evaluate", "multiply", "0.55", "+channel",
+                ")", "-compose", "screen", "-composite",
+                "(", "-size", f"{w}x{h // 2}", f"gradient:none-#{bg}", ")", "-gravity", "south",
+                "-compose", "over", "-composite", "-gravity", "northwest"]
+    elif style == "nebula":
+        for i in range(6):
+            col = palette[i % len(palette)]
+            x, y, r = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(0.08, 0.2) * w
+            cmd += ["(", "-size", f"{w}x{h}", "xc:none", "-fill", f"#{col}", "-draw",
+                    f"circle {x:.0f},{y:.0f} {x + r:.0f},{y:.0f}", "-blur", "0x40",
+                    "-channel", "A", "-evaluate", "multiply", f"{rng.uniform(0.2, 0.4):.2f}", "+channel", ")",
+                    "-compose", "screen", "-composite"]
+        stars = " ".join(f"point {rng.randint(0, w)},{rng.randint(0, h)}" for _ in range(220))
+        bright = " ".join(f"circle {x},{y} {x + 1},{y}" for x, y in
+                          ((rng.randint(0, w), rng.randint(0, h)) for _ in range(14)))
+        cmd += ["-fill", "#ffffff99", "-draw", stars, "-fill", "#ffffffdd", "-draw", bright]
+    else:  # dusk: sunset sky, glowing sun, layered hill silhouettes
+        sky_top, horizon, sun = bg, palette[1], palette[0]
+        sx, sy, sr = w * rng.uniform(.3, .7), h * .66, w * .07
+        cmd = ["magick", "-size", f"{w}x{h}", f"gradient:#{sky_top}-#{horizon}",
+               "(", "-size", f"{w}x{h // 3}", f"gradient:none-#{sun}", "-channel", "A", "-evaluate", "multiply",
+               "0.45", "+channel", ")", "-gravity", "center", "-geometry", f"+0+{h // 6}",
+               "-compose", "screen", "-composite", "-gravity", "northwest",
+               "(", "-size", f"{w}x{h}", "xc:none", "-fill", f"#{sun}", "-draw",
+               f"circle {sx:.0f},{sy:.0f} {sx + sr * 2.2:.0f},{sy:.0f}", "-blur", "0x30",
+               "-channel", "A", "-evaluate", "multiply", "0.5", "+channel", ")", "-compose", "screen", "-composite",
+               "-fill", f"#{sun}", "-draw", f"circle {sx:.0f},{sy:.0f} {sx + sr:.0f},{sy:.0f}"]
+        for k, (base, shade) in enumerate(((0.70, "#{bg}"), (0.80, "#{bg}"), (0.90, "#{bg}"))):
+            y0, amp = h * base, h * rng.uniform(0.03, 0.07)
+            seg = w / 3
+            d = f"M -10,{h + 10} L -10,{y0:.0f} C {seg * .3:.0f},{y0 - amp:.0f} {seg * .7:.0f},{y0 + amp:.0f} {seg:.0f},{y0:.0f}"
+            for j in range(2, 5):
+                d += f" S {seg * (j - .4):.0f},{y0 + rng.uniform(-amp, amp):.0f} {seg * j:.0f},{y0 + rng.uniform(-amp, amp) / 2:.0f}"
+            d += f" L {w + 10},{h + 10} Z"
+            light = 0.55 - k * 0.22  # far hills catch more haze
+            cmd += ["(", "-size", f"{w}x{h}", "xc:none", "-fill", f"#{bg}", "-stroke", "none",
+                    "-draw", f"path '{d}'", ")", "-compose", "over", "-composite",
+                    "(", "-size", f"{w}x{h}", "xc:none", "-fill", f"#{horizon}", "-draw", f"path '{d}'",
+                    "-channel", "A", "-evaluate", "multiply", f"{max(0, light) * 0.5:.2f}", "+channel", ")",
+                    "-compose", "over", "-composite"]
+    cmd += ["-resize", f"{W}x{H}!"]
+    if f.get("grain", True):
+        cmd += ["(", "+clone", "-fill", "gray50", "-colorize", "100", "-attenuate", "0.35", "+noise", "Gaussian",
+                "-colorspace", "gray", ")", "-compose", "overlay", "-define", "compose:args=12", "-composite"]
+    os.makedirs(WALL_DIR, exist_ok=True)
+    for old in os.listdir(WALL_DIR):
+        os.remove(os.path.join(WALL_DIR, old))
+    out = os.path.join(WALL_DIR, f"rice-{style}-{st['wallpaper_seed']}.png")
+    if os.environ.get("RICE_DEBUG"):
+        print(" ".join(cmd), file=sys.stderr)
+    r = run(*cmd, "-depth", "8", out)
+    return out if r and r.returncode == 0 and os.path.exists(out) else ""
+
+
+def apply_wallpaper(d, new_seed=False):
+    on = effective(d)["wallpaper"]["on"]
+    st = d["state"]
+    if on:
+        cur = current_background()
+        if cur and not cur.startswith(WALL_DIR):
+            st["previous_background"] = cur
+        out = generate_wallpaper(d, new_seed)
+        if out:
+            run("omarchy-theme-bg-set", out)
+    else:
+        cur = current_background()
+        prev = st.pop("previous_background", "")
+        if cur.startswith(WALL_DIR) or not cur:
+            if prev and os.path.exists(prev):
+                run("omarchy-theme-bg-set", prev)
+            else:
+                run("omarchy-theme-bg-next")
+    save(d)
+
+
+def apply_visualizer(d):
+    if effective(d)["visualizer"]["on"] and not shutil.which("cava"):
+        run("omarchy-launch-floating-terminal-with-presentation", "omarchy-pkg-add", "cava", quiet=True)
+    c = theme_colors()
+    if shutil.which("cava") or effective(d)["visualizer"]["on"]:
+        grad = list(reversed(theme_palette()[:3]))
+        cfg = ["# Generated by ~/.local/bin/rice.", "[general]", "bar_width = 2", "bar_spacing = 1", "",
+               "[color]", f"background = '#{c.get('background', '000000')}'", "gradient = 1",
+               f"gradient_count = {len(grad)}"]
+        cfg += [f"gradient_color_{i + 1} = '#{g}'" for i, g in enumerate(grad)]
+        write(os.path.join(GEN_DIR, "cava.conf"), "\n".join(cfg) + "\n")
+
+
+AREAS = {
+    "hypr": lambda d, **k: render_hypr(d),
+    "terminal": lambda d, **k: render_terminal(d),
+    "bash": lambda d, **k: render_bash(d),
+    "shell": lambda d, **k: render_shell(d),
+    "bar": lambda d, **k: apply_bar(d),
+    "lock": lambda d, **k: apply_lock(d),
+    "wallpaper": lambda d, **k: apply_wallpaper(d, k.get("new_seed", False)),
+    "visualizer": lambda d, **k: apply_visualizer(d),
+    "overview": lambda d, **k: apply_overview(d),
+}
+
+# Which areas a feature change has to re-render.
+FEATURE_AREAS = {
+    "terminal": ["terminal", "hypr"], "greeting": ["bash"], "prompt": ["bash"],
+    "visualizer": ["visualizer", "hypr"], "wallpaper": ["wallpaper"],
+    "bar": ["shell", "bar"], "lock": ["shell", "lock"], "blur": ["hypr"],
+    "overview": ["overview", "hypr"],
+}
+ALL_AREAS = ["shell", "terminal", "bash", "visualizer", "hypr", "bar", "lock", "overview", "wallpaper"]
+
+
+def apply(d, areas, **kw):
+    for a in areas:
+        AREAS[a](d, **kw)
+
+
+def parse_value(f, key, raw):
+    if key == "on":
+        return raw.lower() in ("1", "true", "on", "yes")
+    p = next((p for p in f["params"] if p["key"] == key), None)
+    if p is None:
+        sys.exit(f"rice: unknown setting {f['id']}.{key}")
+    if p["type"] == "bool":
+        return raw.lower() in ("1", "true", "on", "yes")
+    if p["type"] == "int":
+        return max(p["min"], min(p["max"], int(round(float(raw)))))
+    if p["type"] == "choice":
+        if raw not in p["choices"]:
+            sys.exit(f"rice: {f['id']}.{key} must be one of {', '.join(p['choices'])}")
+        return raw
+    return raw
+
+
+def status():
+    have = lambda p: os.path.isdir(os.path.join(HOME, ".config/omarchy/plugins", p))
+    return {"bar": have("rwietl.bar"), "lock": have("rwietl.lock"), "overview": have("rwietl.overview"),
+            "visualizer": bool(shutil.which("cava")), "greeting": bool(shutil.which("fastfetch")),
+            "prompt": bool(shutil.which("starship"))}
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    cmd, args = argv[0], argv[1:]
+    d = load()
+
+    if cmd == "get":
+        print(json.dumps({"enabled": d["enabled"], "features": d["features"], "schema": SCHEMA,
+                          "available": status()}))
+    elif cmd in ("set", "toggle"):
+        target = args[0] if args else ""
+        if target == "enabled" or target == "all":
+            d["enabled"] = (not d["enabled"]) if cmd == "toggle" else args[1].lower() in ("1", "true", "on", "yes")
+            save(d)
+            apply(d, ALL_AREAS)
+            return
+        fid, _, key = target.partition(".")
+        key = key or "on"
+        f = feature(fid)
+        cur = d["features"][fid]
+        cur[key] = (not cur.get(key)) if cmd == "toggle" else parse_value(f, key, args[1])
+        save(d)
+        apply(d, FEATURE_AREAS.get(fid, ["hypr"]))
+    elif cmd == "apply":
+        apply(d, args or ALL_AREAS)
+    elif cmd == "reset":
+        state = d["state"]
+        d = defaults()
+        d["state"] = state
+        save(d)
+        apply(d, ALL_AREAS)
+    elif cmd == "wallpaper":
+        if effective(d)["wallpaper"]["on"]:
+            apply_wallpaper(d, new_seed="--new" in args)
+        else:
+            print(generate_wallpaper(d, "--new" in args))
+            save(d)
+    elif cmd == "action":
+        fid, action = args[0], args[1]
+        if fid == "wallpaper" and action == "new":
+            d["features"]["wallpaper"]["on"] = True
+            apply_wallpaper(d, new_seed=True)
+    else:
+        sys.exit(f"rice: unknown command {cmd}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

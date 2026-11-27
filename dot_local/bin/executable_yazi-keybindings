@@ -1,0 +1,160 @@
+#!/bin/bash
+# Learn > Yazi: list Yazi's keybindings in a searchable menu.
+#
+# Yazi has no CLI that dumps its keymap, so the defaults are read from the
+# keymap-default.toml embedded in the installed yazi binary (always matches the
+# installed version), and ~/.config/yazi/keymap.toml is overlaid the same way
+# Yazi does it (keymap replaces, prepend_keymap wins, append_keymap fills in).
+
+print_only=false
+
+while (($#)); do
+  case "$1" in
+    --print|-p)
+      print_only=true
+      ;;
+  esac
+
+  shift
+done
+
+output_keybindings() {
+  python3 - <<'PY'
+import os
+import shutil
+import sys
+import tomllib
+
+MARKER = b"#:schema https://yazi-rs.github.io/schemas/keymap.json"
+MODES = [
+    ("mgr", ""),
+    ("tasks", "TASKS"),
+    ("spot", "SPOT"),
+    ("pick", "PICK"),
+    ("input", "INPUT"),
+    ("confirm", "CONFIRM"),
+    ("cmp", "COMPLETION"),
+    ("help", "HELP"),
+]
+MODIFIERS = {"C": "CTRL", "A": "ALT", "S": "SHIFT", "D": "SUPER"}
+KEY_NAMES = {
+    "BackTab": "SHIFT + TAB",
+    "PageUp": "PAGE UP",
+    "PageDown": "PAGE DOWN",
+}
+
+
+def default_keymap():
+    binary = shutil.which("yazi")
+    if not binary:
+        sys.exit("yazi is not installed")
+
+    data = open(binary, "rb").read()
+    start = data.find(MARKER)
+    if start < 0:
+        sys.exit("Could not find the built-in keymap in " + binary)
+
+    # The TOML is followed directly by unrelated strings, so try every "]"
+    # that closes a list, longest candidate first, until one parses.
+    window = data[start : start + 65536]
+    end = len(window)
+    while (end := window.rfind(b"\n]\n", 0, end)) >= 0:
+        try:
+            return tomllib.loads(window[: end + 3].decode())
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+            continue
+
+    sys.exit("Could not parse the built-in keymap in " + binary)
+
+
+def user_keymap():
+    config_home = os.environ.get("YAZI_CONFIG_HOME") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "yazi"
+    )
+    try:
+        with open(os.path.join(config_home, "keymap.toml"), "rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        return {}
+    except tomllib.TOMLDecodeError as e:
+        sys.exit(f"Invalid keymap.toml: {e}")
+
+
+def as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def chord(entry):
+    return tuple(as_list(entry.get("on", "")))
+
+
+def resolve(default, user):
+    base = user.get("keymap", default.get("keymap", []))
+    prepend = user.get("prepend_keymap", [])
+    append = user.get("append_keymap", [])
+
+    taken = {chord(e) for e in prepend}
+    entries = list(prepend)
+    for group in (base, append):
+        kept = [e for e in group if chord(e) not in taken]
+        taken.update(chord(e) for e in kept)
+        entries += kept
+
+    return [e for e in entries if e.get("for", "linux") in ("linux", "unix")]
+
+
+def key_text(key):
+    if not (len(key) > 2 and key.startswith("<") and key.endswith(">")):
+        return key
+
+    name = key[1:-1]
+    parts = []
+    while len(name) > 2 and name[1] == "-" and name[0] in MODIFIERS:
+        parts.append(MODIFIERS[name[0]])
+        name = name[2:]
+
+    parts.append(KEY_NAMES.get(name, name if len(name) == 1 else name.upper()))
+    return " + ".join(parts)
+
+
+def chord_text(entry):
+    return " ".join(key_text(k) for k in chord(entry))
+
+
+defaults = default_keymap()
+user = user_keymap()
+rows = []
+
+for mode, label in MODES:
+    # Keys that do the same thing share one row: "k / UP → Previous file".
+    grouped = {}
+    for entry in resolve(defaults.get(mode, {}), user.get(mode, {})):
+        run = "; ".join(as_list(entry.get("run", "")))
+        action = (run, entry.get("desc") or run)
+        grouped.setdefault(action, []).append(chord_text(entry))
+
+    for (_, desc), chords in grouped.items():
+        combo = " / ".join(chords)
+        rows.append((f"{label}: {combo}" if label else combo, desc))
+
+width = min(max(len(combo) for combo, _ in rows), 32)
+for combo, desc in rows:
+    print(f"{combo:<{width}} → {desc}")
+PY
+}
+
+if [[ $print_only == "true" ]]; then
+  output_keybindings
+  exit
+fi
+
+records=$(output_keybindings 2>&1)
+
+monitor_height=$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused == true) | .height' 2>/dev/null)
+
+if [[ ! $monitor_height =~ ^[0-9]+$ ]] || ((monitor_height <= 0)); then
+  monitor_height=900
+fi
+
+menu_height=$((monitor_height * 40 / 100))
+printf '%s\n' "$records" | omarchy-menu-select 'Yazi keybindings' -- --width 1050 --height "$menu_height" >/dev/null || true

@@ -1,0 +1,35 @@
+#!/bin/bash
+# Keep RFC1918 LAN traffic (192.168.0.0/16) on the physical LAN link, ahead of
+# Tailscale (rules 5210-5270) and Proton VPN (rule 31715).
+#
+# Rule 5000 uses suppress_prefixlength 0: the main table's default route is
+# ignored, so the rule only wins when main holds a real 192.168 route (at home:
+# the link route plus 192.168.0.0/16 via the router from the NM profile). Away
+# from home it falls through, so Tailscale subnet routes keep working there.
+# Rule 31000 is the plain fallback below Tailscale but above Proton.
+set -euo pipefail
+PREFIX=192.168.0.0/16
+RULES=(
+  "5000 to $PREFIX lookup main suppress_prefixlength 0"
+  "31000 to $PREFIX lookup main"
+)
+has_rule() { ip -4 rule show pref "$1" | grep -q "to $PREFIX "; }
+
+case "${1:-add}" in
+  add)
+    for r in "${RULES[@]}"; do
+      read -r pref rest <<<"$r"
+      has_rule "$pref" || ip -4 rule add pref "$pref" $rest
+    done ;;
+  del)
+    for r in "${RULES[@]}"; do
+      read -r pref rest <<<"$r"
+      while has_rule "$pref"; do ip -4 rule del pref "$pref" $rest; done
+    done ;;
+  status)
+    for r in "${RULES[@]}"; do
+      read -r pref rest <<<"$r"
+      has_rule "$pref" && echo "rule $pref active: $rest" || echo "rule $pref MISSING: $rest"
+    done ;;
+  *) echo "usage: $0 {add|del|status}" >&2; exit 2 ;;
+esac

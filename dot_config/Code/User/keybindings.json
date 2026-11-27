@@ -1,0 +1,22 @@
+// Place your key bindings in this file to override the defaults
+[
+  {
+    // Visual Studio style debug layout: source top-left, disassembly
+    // bottom-left; Variables (with Registers) / Watch / Call Stack live in the
+    // right side bar (set up once by ~/.local/bin/vscode-vs-debug-layout).
+    // Only works while stopped in a debugger, since the disassembly view
+    // needs a live gdb session.
+    "key": "ctrl+alt+d",
+    "when": "inDebugMode",
+    "command": "runCommands",
+    "args": {
+      "commands": [
+        "workbench.action.editorLayoutSingle",
+        "debug.action.openDisassemblyView",
+        "workbench.action.moveEditorToBelowGroup",
+        "workbench.debug.action.focusVariablesView",
+        "workbench.action.focusFirstEditorGroup"
+      ]
+    }
+  }
+]

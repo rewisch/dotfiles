@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "rwietl.overview",
+  "name": "Workspace Overview",
+  "version": "1.0.0",
+  "author": "rwietl",
+  "description": "Expose-style grid of workspaces with live window previews; click to focus, drag to move, middle-click to close",
+  "kinds": [
+    "overlay"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "Overview.qml"
+  }
+}

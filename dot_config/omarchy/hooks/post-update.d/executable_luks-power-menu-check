@@ -1,0 +1,28 @@
+#!/bin/bash
+# Backstop for the custom boot unlock screen (power menu hook + "rwietl" boot
+# and login themes). pacman hooks keep it in place during updates; this only
+# speaks up when something still ended up wrong.
+
+# Evaluate the config the way mkinitcpio does: main file, then sorted drop-ins.
+hooks=$(LC_ALL=C bash -c '
+  . /etc/mkinitcpio.conf
+  for conf in /etc/mkinitcpio.conf.d/*.conf; do . "$conf"; done
+  echo " ${HOOKS[*]} "' 2>/dev/null)
+
+if [[ $hooks != *" luks-power-menu encrypt "* ]]; then
+  omarchy-notification-send -u critical -g 󰌾 "LUKS power menu inactive" \
+    "The boot unlock screen lost its reboot/shutdown menu after this update. Check /etc/mkinitcpio.conf.d/zz_luks_power_menu.conf."
+fi
+
+case $(/usr/local/lib/rwietl-login-theme/sync check 2>/dev/null) in
+ok) ;;
+incompatible)
+  omarchy-notification-send -u critical -g 󰌾 "Boot theme needs adapting" \
+    "Omarchy changed its boot theme in a way the power menu overlay does not handle. The previous version stays in use until ~/.local/share/login-logo/overlay.script is adapted."
+  ;;
+*)
+  omarchy-notification-send -u critical -g 󰌾 "Boot theme out of date" \
+    "The custom boot and login themes were not kept in step with this update. Click to re-apply them." \
+    --exec omarchy-launch-floating-terminal-with-presentation "$HOME/.local/share/login-logo/apply"
+  ;;
+esac

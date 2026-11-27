@@ -1,0 +1,66 @@
+#!/usr/bin/ash
+# luks-power-menu: reboot / shut down from the Plymouth LUKS prompt.
+#
+# Runs right before the stock `encrypt` hook and asks for the passphrase
+# itself, through /usr/bin/luks-power-menu-ask, which turns an empty entry into
+# a power menu. The stock hook skips its own prompt once the mapping exists, so
+# every bail-out below (and any failure here) just falls back to the stock
+# behaviour.
+
+run_hook() {
+    [ -n "${cryptdevice}" ] || return 0
+    [ -z "${cryptkey}" ] || return 0
+    [ ! -f /crypto_keyfile.bin ] || return 0
+    [ -x /usr/bin/luks-power-menu-ask ] || return 0
+    command -v cryptsetup >/dev/null 2>&1 || return 0
+    command -v plymouth >/dev/null 2>&1 || return 0
+    plymouth --ping 2>/dev/null || return 0
+
+    # cryptdevice can contain : which needs to be escaped.
+    # shellcheck disable=SC2162
+    IFS=: read lpm_dev lpm_name lpm_options <<EOF
+$cryptdevice
+EOF
+    [ -n "${lpm_name}" ] || return 0
+    [ ! -b "/dev/mapper/${lpm_name}" ] || return 0
+
+    # Same option handling as the stock encrypt hook.
+    lpm_args=""
+    set -f
+    lpm_oldifs="$IFS"; IFS=,
+    for lpm_opt in ${lpm_options}; do
+        case ${lpm_opt} in
+            allow-discards|discard)
+                lpm_args="${lpm_args} --allow-discards"
+                ;;
+            no-read-workqueue|perf-no_read_workqueue)
+                lpm_args="${lpm_args} --perf-no_read_workqueue"
+                ;;
+            no-write-workqueue|perf-no_write_workqueue)
+                lpm_args="${lpm_args} --perf-no_write_workqueue"
+                ;;
+            sector-size=*)
+                lpm_args="${lpm_args} --sector-size ${lpm_opt#*=}"
+                ;;
+        esac
+    done
+    set +f
+    IFS="$lpm_oldifs"
+
+    modprobe -a -q dm-crypt >/dev/null 2>&1
+    if lpm_resolved=$(resolve_device "${lpm_dev}" "") &&
+        cryptsetup isLuks "${lpm_resolved}" >/dev/null 2>&1; then
+        luks-power-menu-ask --show-hint
+        plymouth ask-for-password \
+            --prompt="A password is required to access the ${lpm_name} volume" \
+            --number-of-tries=100 \
+            --command="/usr/bin/luks-power-menu-ask ${lpm_resolved} ${lpm_name}${lpm_args}"
+        luks-power-menu-ask --hide-hint
+    fi
+
+    rm -f /tmp/luks-power-menu.key /tmp/luks-power-menu.fails
+    unset lpm_dev lpm_name lpm_options lpm_args lpm_oldifs lpm_opt lpm_resolved
+    return 0
+}
+
+# vim: set ft=sh ts=4 sw=4 et:

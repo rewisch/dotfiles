@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "rwietl.updates",
+  "name": "Updates",
+  "version": "1.0.0",
+  "author": "rwietl",
+  "description": "Shows pending package updates (repos + AUR) without installing anything",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Updates",
+    "description": "Pending package updates, read-only preview",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

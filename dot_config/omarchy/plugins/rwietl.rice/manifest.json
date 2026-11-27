@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "rwietl.rice",
+  "name": "Rice",
+  "version": "1.0.0",
+  "author": "rwietl",
+  "description": "Toggle and tune the fancy desktop look (corners, glow, blur, motion, glass terminal, wallpaper, floating bar, lock clock)",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Rice",
+    "description": "Fancy look settings",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

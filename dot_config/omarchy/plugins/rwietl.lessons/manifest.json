@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "rwietl.lessons",
+  "name": "Lessons",
+  "version": "1.0.0",
+  "author": "rwietl",
+  "description": "Progress through a folder-per-lesson video course, fed by the lesson-tracker daemon",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Lessons",
+    "description": "Course progress: what is done, where you are, what comes next",
+    "category": "Media",
+    "allowMultiple": false
+  }
+}

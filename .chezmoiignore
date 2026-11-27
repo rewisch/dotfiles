@@ -1,33 +1,31 @@
 key.txt.age
 README.md
 tmp-gpg-export/
+system/
+packages/
+clones/
 
-{{- if stat "/usr/share/omarchy" }}
-# Omarchy manages these itself
-.bashrc
-.bash_profile
-.bash_logout
-.config/btop
-.config/btop/**
-.config/git
-.config/git/**
-.config/hypr
-.config/hypr/**
-.config/kitty
-.config/kitty/**
-.config/lazygit
-.config/lazygit/**
-.config/nvim
-.config/nvim/**
-.config/oh-my-posh
-.config/oh-my-posh/**
-.config/rofi
-.config/rofi/**
-.config/waybar
-.config/waybar/**
-.config/yazi
-.config/yazi/**
-.local/bin/powermenu.sh
-.ssh
-.ssh/**
+# Backups that Omarchy, rice and editors leave next to configs
+**/*.bak
+**/*.bak.*
+**/*.bak*
+
+{{- if not .tuxedo }}
+# TUXEDO only: Control Center power panel instead of power-profiles-daemon
+.local/bin/tcc-profile
+.config/systemd/user/tcc-profile-watch.service
+.config/systemd/user/default.target.wants/tcc-profile-watch.service
+{{- end }}
+
+{{- if not .npu }}
+# AMD NPU only: dictation (whisper on the NPU) and the Hey Jarvis wake word
+.local/bin/npu-dictate
+.local/bin/npu-dictate-polish
+.local/bin/npu-dictate-vad
+.local/bin/omarchy-dictation-npu-dictate
+.local/bin/jarvis
+.local/bin/jarvis-listen
+.config/omarchy/defaults/dictation
+.config/systemd/user/jarvis-wake.service
+.config/systemd/user/graphical-session.target.wants/jarvis-wake.service
 {{- end }}

@@ -1,0 +1,32 @@
+mode = "dark"
+
+# Kokiri Forest: deep moss shadows, Triforce gold, ocarina blue.
+accent = "#e0b03a"
+selection = "#2c4a36"
+muted = "#3f5c47"
+
+background = "#0f1a14"
+dark_background = "#0b130f"
+darker_background = "#070d0a"
+lighter_background = "#1d3025"
+
+foreground = "#dfe8cf"
+dark_foreground = "#6f8a72"
+light_foreground = "#b9cbb0"
+bright_foreground = "#f3f7e6"
+
+red = "#cf5b45"
+yellow = "#e0b03a"
+orange = "#e08a3c"
+green = "#6fb353"
+cyan = "#7fcdbd"
+blue = "#4f9fe0"
+magenta = "#b99ae0"
+brown = "#7a5a3c"
+
+bright_red = "#e6795f"
+bright_yellow = "#f2cd62"
+bright_green = "#93d06f"
+bright_cyan = "#a5e6d6"
+bright_blue = "#7dbcf2"
+bright_magenta = "#d3bcf2"

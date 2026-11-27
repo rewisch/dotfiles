@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""lesson-tracker — remembers how far you are in a folder-per-lesson video course.
+
+A course is a directory whose immediate subdirectories each hold one video
+(for example ~/Videos/ComputerEnhance/2023-02-23-the-haversine-distance-problem/video.mp4).
+
+`lesson-tracker watch` runs in the background and listens on the session bus
+for MPRIS players (VLC, mpv with mpv-mpris, ...). Whenever one plays a video
+that belongs to a course it keeps two files up to date:
+
+    <lesson>/.progress.json   position, duration, done — moves with the folder
+    <course>/.course.json     one index for the whole course, read by the bar widget
+
+A lesson counts as done once playback reaches DONE_RATIO of its length, at
+which point a notification offers to play the next one.
+
+Courses are listed in ~/.config/lesson-tracker/courses.json:
+
+    {"courses": [{"name": "Performance-Aware Programming", "path": "~/Videos/ComputerEnhance"}],
+     "player": ["vlc", "--start-time={start}", "{video}"]}
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "lesson-tracker"
+CONFIG = CONFIG_DIR / "courses.json"
+# Every course index in one file, so the bar widget needs a single watch.
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "lesson-tracker" / "courses.json"
+ALL_COURSES = []
+PROGRESS = ".progress.json"
+INDEX = ".course.json"
+DONE_RATIO = 0.92
+VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
+TICK_MS = 3000
+RESCAN_S = 60
+DEFAULT_PLAYER = ["vlc", "--start-time={start}", "{video}"]
+# "2023-02-23-the-haversine..." or "01-intro" → drop the ordering prefix for the title.
+DATE_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2}|\d{1,3})[-_. ]+")
+
+
+def now_iso():
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def write_json(path, data):
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    os.replace(tmp, path)
+
+
+def read_json(path, default=None):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def load_config():
+    cfg = read_json(CONFIG, {}) or {}
+    courses = []
+    for c in cfg.get("courses", []):
+        p = Path(os.path.expanduser(c.get("path", ""))).resolve()
+        if p.is_dir():
+            courses.append(Course(c.get("name") or p.name, p))
+    ALL_COURSES[:] = courses
+    write_all()
+    return courses, cfg.get("player") or DEFAULT_PLAYER
+
+
+def ffprobe_duration(video):
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+            capture_output=True, text=True, timeout=20,
+        ).stdout.strip()
+        return round(float(out), 1) if out else 0.0
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
+
+
+def looks_like_lesson(d):
+    try:
+        for f in d.iterdir():
+            if f.is_file() and (f.suffix.lower() in VIDEO_EXT or f.name in ("transcript.md", ".complete")):
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def title_from_dir(d):
+    md = d / "transcript.md"
+    try:
+        with md.open() as f:
+            for line in f:
+                if line.startswith("# "):
+                    return line[2:].strip()
+                if line.strip():
+                    break
+    except OSError:
+        pass
+    return DATE_PREFIX.sub("", d.name).replace("-", " ").replace("_", " ").strip().title()
+
+
+class Lesson:
+    def __init__(self, course, d, convention_complete):
+        self.course = course
+        self.dir = d
+        self.id = d.name
+        self.video = self.find_video()
+        downloading = any(f.suffix in (".part", ".ytdl", ".crdownload") for f in d.iterdir())
+        self.available = self.video is not None and not downloading and (
+            not convention_complete or (d / ".complete").exists()
+        )
+        self.state = read_json(d / PROGRESS, {}) or {}
+        self.title = self.state.get("title") or title_from_dir(d)
+        if not self.state.get("duration") and self.available:
+            self.state["duration"] = ffprobe_duration(self.video)
+            self.state["title"] = self.title
+            self.save()
+
+    def find_video(self):
+        files = [f for f in self.dir.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT]
+        if not files:
+            return None
+        files.sort(key=lambda f: (f.stem != "video", f.name))
+        return files[0]
+
+    @property
+    def duration(self):
+        return float(self.state.get("duration") or 0)
+
+    @property
+    def position(self):
+        return float(self.state.get("position") or 0)
+
+    @property
+    def done(self):
+        return bool(self.state.get("done"))
+
+    @property
+    def progress(self):
+        if self.done:
+            return 1.0
+        return min(1.0, self.position / self.duration) if self.duration else 0.0
+
+    def save(self):
+        self.state["title"] = self.title
+        write_json(self.dir / PROGRESS, self.state)
+
+    def record(self, position, duration):
+        """Called on every playback tick. Returns (changed, completed)."""
+        changed = False
+        if duration and abs(duration - self.duration) > 1:
+            self.state["duration"] = round(duration, 1)
+            changed = True
+        if abs(position - self.position) >= 1:
+            self.state["position"] = round(position, 1)
+            self.state["max_position"] = round(max(position, float(self.state.get("max_position") or 0)), 1)
+            self.state["last_watched"] = now_iso()
+            changed = True
+        completed = False
+        if not self.done and self.duration and position / self.duration >= DONE_RATIO:
+            self.state["done"] = True
+            self.state["completed_at"] = now_iso()
+            changed = completed = True
+        if changed:
+            self.save()
+        return changed, completed
+
+    def set_done(self, done, note=None):
+        self.state["done"] = done
+        if done:
+            self.state["completed_at"] = now_iso()
+            if note:
+                self.state["note"] = note
+        else:
+            self.state.pop("completed_at", None)
+            self.state.pop("note", None)
+        self.save()
+
+    def as_dict(self):
+        return {
+            "id": self.id,
+            "title": self.title,
+            "path": str(self.dir),
+            "video": str(self.video) if self.video else None,
+            "available": self.available,
+            "duration": self.duration,
+            "position": self.position,
+            "progress": round(self.progress, 4),
+            "done": self.done,
+            "last_watched": self.state.get("last_watched"),
+            "completed_at": self.state.get("completed_at"),
+        }
+
+
+class Course:
+    def __init__(self, name, path):
+        self.name = name
+        self.path = path
+        self.lessons = []
+        self.scanned_at = 0
+        self.scan()
+
+    def scan(self):
+        dirs = sorted(d for d in self.path.iterdir() if d.is_dir() and not d.name.startswith("."))
+        convention_complete = any((d / ".complete").exists() for d in dirs)
+        # A folder without a video yet (download still running) still counts as a lesson, just not an
+        # available one — as long as it looks like one (transcript or marker). Anything else living in
+        # the course root, like a cloned companion repo, is ignored.
+        lessons = []
+        for d in dirs:
+            try:
+                if looks_like_lesson(d):
+                    lessons.append(Lesson(self, d, convention_complete))
+            except OSError:
+                pass  # folder vanished mid-scan (download aborted, rename); next change rescans
+        self.lessons = lessons
+        self.scanned_at = time.time()
+        self.write_index()
+
+    def by_video(self, video):
+        for l in self.lessons:
+            if l.video == video:
+                return l
+        return None
+
+    def by_id(self, ident):
+        for l in self.lessons:
+            if l.id == ident or str(l.dir) == ident:
+                return l
+        return None
+
+    def after(self, lesson):
+        """The next unfinished, available lesson following `lesson` (wrapping to earlier gaps)."""
+        idx = self.lessons.index(lesson)
+        for l in self.lessons[idx + 1:] + self.lessons[:idx]:
+            if not l.done and l.available:
+                return l
+        return None
+
+    def current(self):
+        """Where to pick up: the most recently watched unfinished lesson, else the first unfinished one."""
+        open_ = [l for l in self.lessons if not l.done and l.available]
+        if not open_:
+            return None
+        started = [l for l in open_ if l.state.get("last_watched")]
+        if started:
+            return max(started, key=lambda l: l.state["last_watched"])
+        return open_[0]
+
+    def as_dict(self):
+        cur = self.current()
+        done = [l for l in self.lessons if l.done]
+        remaining = sum(l.duration * (1 - l.progress) for l in self.lessons if l.available and not l.done)
+        watched = [l.state["last_watched"] for l in self.lessons if l.state.get("last_watched")]
+        return {
+            "name": self.name,
+            "path": str(self.path),
+            "updated": now_iso(),
+            "last_watched": max(watched) if watched else None,
+            "total": len(self.lessons),
+            "done_count": len(done),
+            "available_count": sum(1 for l in self.lessons if l.available),
+            "remaining_seconds": round(remaining),
+            "current": cur.id if cur else None,
+            "lessons": [l.as_dict() for l in self.lessons],
+        }
+
+    def write_index(self):
+        write_json(self.path / INDEX, self.as_dict())
+        write_all()
+
+
+def write_all():
+    if not ALL_COURSES:
+        return
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    write_json(STATE, {"updated": now_iso(), "courses": [c.as_dict() for c in ALL_COURSES]})
+
+
+def most_recent(courses):
+    """The course with the latest watched lesson, else the first one."""
+    watched = [c for c in courses if c.as_dict()["last_watched"]]
+    return max(watched, key=lambda c: c.as_dict()["last_watched"]) if watched else courses[0]
+
+
+def find_lesson(courses, ident):
+    p = Path(os.path.expanduser(ident))
+    for c in courses:
+        l = c.by_id(ident) or (c.by_id(str(p.resolve())) if p.exists() else None)
+        if l:
+            return c, l
+    sys.exit(f"lesson-tracker: no lesson matches {ident!r}")
+
+
+def pick_course(courses, path):
+    if not courses:
+        sys.exit(f"lesson-tracker: no courses configured in {CONFIG}")
+    if path:
+        p = Path(os.path.expanduser(path)).resolve()
+        for c in courses:
+            if c.path == p:
+                return c
+        sys.exit(f"lesson-tracker: {path} is not a configured course")
+    return most_recent(courses)
+
+
+def launch(player, lesson):
+    if not lesson.video or not lesson.available:
+        sys.exit(f"lesson-tracker: {lesson.id} has no playable video yet")
+    start = 0
+    if not lesson.done and lesson.position > 10:
+        start = int(lesson.position) - 3
+    argv = [a.format(start=start, video=str(lesson.video)) for a in player]
+    subprocess.Popen(["setsid", "-f"] + argv, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"{lesson.title} from {start}s")
+
+
+# --- the daemon -------------------------------------------------------------
+
+def watch(courses, player):
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    players = set()
+    timer = [None]
+
+    def lesson_for_url(url):
+        if not url or not url.startswith("file://"):
+            return None, None
+        video = Path(unquote(urlparse(url).path))
+        for c in courses:
+            if c.path in video.parents:
+                return c, c.by_video(video)
+        return None, None
+
+    def player_props(name):
+        try:
+            res = bus.call_sync(
+                name, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "GetAll",
+                GLib.Variant("(s)", ("org.mpris.MediaPlayer2.Player",)),
+                GLib.VariantType("(a{sv})"), Gio.DBusCallFlags.NONE, 1000, None,
+            )
+            return res.unpack()[0]
+        except GLib.Error:
+            return None
+
+    def notify_done(course, lesson):
+        nxt = course.after(lesson)
+        argv = ["notify-send", "-a", "Lessons", "-i", "video-x-generic",
+                f"✓ {lesson.title}",
+                f"{course.done_count_text()}" + (f"\nUp next: {nxt.title}" if nxt else "\nThat was the last one!")]
+        if nxt:
+            argv[1:1] = ["-A", "default=Play next"]
+        try:
+            proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE)
+        except GLib.Error:
+            return
+
+        def finished(p, res):
+            try:
+                _, out, _ = p.communicate_utf8_finish(res)
+            except GLib.Error:
+                return
+            if nxt and out.strip() == "default":
+                launch(player, nxt)
+
+        proc.communicate_utf8_async(None, None, finished)
+
+    # Downloads land while nothing is playing, so the folders are watched
+    # directly: the course root for new lesson folders, each lesson folder for
+    # its video and .complete marker. A running download writes nonstop, so this
+    # throttles rather than debounces: the first event arms a 5s timer and later
+    # ones ride along, instead of pushing the rescan out until the writes stop.
+    monitors = {}
+    pending = {}
+
+    def rescan_soon(course):
+        if course not in pending:
+            pending[course] = GLib.timeout_add(5000, lambda: rescan_now(course))
+
+    def rescan_now(course):
+        pending.pop(course, None)
+        course.scan()
+        watch_course(course)
+        print(f"lesson-tracker: rescanned {course.name}: {course.done_count_text()}", flush=True)
+        return False
+
+    def watch_course(course):
+        wanted = {course.path} | {l.dir for l in course.lessons}
+        for d in list(monitors):
+            if d.parent == course.path or d == course.path:
+                if d not in wanted:
+                    monitors.pop(d).cancel()
+        for d in wanted - monitors.keys():
+            try:
+                m = Gio.File.new_for_path(str(d)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            except GLib.Error:
+                continue
+            m.connect("changed", on_fs_change, course)
+            monitors[d] = m
+
+    def on_fs_change(_monitor, file, _other, event, course):
+        # Our own index/progress writes (and their temp files) must not feed back into a rescan.
+        name = file.get_basename()
+        if name.startswith(INDEX) or name.startswith(PROGRESS):
+            return
+        if event in (Gio.FileMonitorEvent.CREATED, Gio.FileMonitorEvent.DELETED,
+                     Gio.FileMonitorEvent.MOVED_IN, Gio.FileMonitorEvent.MOVED_OUT,
+                     Gio.FileMonitorEvent.RENAMED, Gio.FileMonitorEvent.CHANGES_DONE_HINT):
+            rescan_soon(course)
+
+    def tick():
+        rescan = time.time()
+        for c in courses:
+            if rescan - c.scanned_at > RESCAN_S:
+                c.scan()
+        touched = set()
+        for name in list(players):
+            props = player_props(name)
+            if props is None:
+                continue
+            if props.get("PlaybackStatus") == "Stopped":
+                continue
+            meta = props.get("Metadata") or {}
+            course, lesson = lesson_for_url(meta.get("xesam:url"))
+            if lesson is None:
+                continue
+            position = (props.get("Position") or 0) / 1e6
+            duration = (meta.get("mpris:length") or 0) / 1e6
+            changed, completed = lesson.record(position, duration)
+            if completed:
+                notify_done(course, lesson)
+            if changed:
+                touched.add(course)
+        for c in touched:
+            c.write_index()
+        return True
+
+    def sync_timer():
+        if players and timer[0] is None:
+            timer[0] = GLib.timeout_add(TICK_MS, tick)
+            tick()
+        elif not players and timer[0] is not None:
+            GLib.source_remove(timer[0])
+            timer[0] = None
+
+    def name_owner_changed(_c, _s, _p, _i, _m, params):
+        name, _old, new = params.unpack()
+        if not name.startswith("org.mpris.MediaPlayer2."):
+            return
+        if new:
+            players.add(name)
+        else:
+            players.discard(name)
+            for c in courses:
+                c.write_index()
+        sync_timer()
+
+    bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                         "/org/freedesktop/DBus", None, Gio.DBusSignalFlags.NONE, name_owner_changed)
+    names = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                          "ListNames", None, GLib.VariantType("(as)"), Gio.DBusCallFlags.NONE, -1, None)
+    players.update(n for n in names.unpack()[0] if n.startswith("org.mpris.MediaPlayer2."))
+    sync_timer()
+    for c in courses:
+        watch_course(c)
+    print(f"lesson-tracker: watching {len(courses)} course(s), {len(players)} player(s) up", flush=True)
+    GLib.MainLoop().run()
+
+
+Course.done_count_text = lambda self: f"{sum(1 for l in self.lessons if l.done)} of {len(self.lessons)} done"
+
+
+# --- CLI --------------------------------------------------------------------
+
+def main(argv):
+    courses, player = load_config()
+    cmd = argv[0] if argv else "status"
+    args = argv[1:]
+
+    if cmd == "watch":
+        if not courses:
+            sys.exit(f"lesson-tracker: no courses configured in {CONFIG}")
+        watch(courses, player)
+    elif cmd == "scan":
+        for c in courses:
+            print(f"{c.name}: {c.done_count_text()}")
+    elif cmd == "status":
+        print(json.dumps(pick_course(courses, args[0] if args else None).as_dict(), indent=2))
+    elif cmd == "continue":
+        c = pick_course(courses, args[0] if args else None)
+        cur = c.current()
+        if cur is None:
+            sys.exit(f"lesson-tracker: nothing left to watch in {c.name}")
+        launch(player, cur)
+    elif cmd == "play" and args:
+        _, l = find_lesson(courses, args[0])
+        launch(player, l)
+    elif cmd == "mark" and len(args) == 2 and args[1] in ("done", "undone", "toggle"):
+        c, l = find_lesson(courses, args[0])
+        want = {"done": True, "undone": False, "toggle": not l.done}[args[1]]
+        l.set_done(want, note="marked by hand")
+        c.write_index()
+        print(f"{l.title}: {'done' if want else 'not done'}")
+    elif cmd == "mark-through" and args:
+        c, upto = find_lesson(courses, args[0])
+        for l in c.lessons:
+            l.set_done(True, note="seeded")
+            if l is upto:
+                break
+        c.write_index()
+        print(f"{c.name}: {c.done_count_text()}")
+    else:
+        sys.exit(__doc__ + """
+commands:
+  watch                      run the MPRIS watcher (foreground)
+  status [course-path]       print a course index as JSON (default: the most recently watched course)
+  scan                       rescan every course and rewrite the indexes
+  continue [course-path]     open the lesson you are on, at the saved position (default: most recent course)
+  play <lesson-id>           open one lesson at its saved position
+  mark <lesson-id> done|undone|toggle
+  mark-through <lesson-id>   mark every lesson up to and including this one done
+""")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

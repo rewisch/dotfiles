@@ -1,0 +1,15 @@
+[Unit]
+Description=Track video-course progress from MPRIS players
+# Needs the session bus for MPRIS and notifications.
+After=graphical-session.target
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/lesson-tracker watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

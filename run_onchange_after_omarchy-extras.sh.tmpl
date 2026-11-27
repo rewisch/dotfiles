@@ -1,0 +1,66 @@
+#!/bin/bash
+# Things that come from git or package managers rather than from this repo:
+# community themes, the Home Assistant plugin, user tools. Plus rendering the
+# rice layer. Everything is skipped when already present. Re-runs when this
+# script changes. (No theme is switched here: that's run_once_after_set-theme.)
+# rice.json hash: {{ include "dot_config/rice/create_rice.json" | sha256sum }}
+set -euo pipefail
+
+themes="$HOME/.config/omarchy/themes"
+plugins="$HOME/.config/omarchy/plugins"
+mkdir -p "$themes" "$plugins"
+
+clone() { # clone URL DIR: shallow https clone when DIR doesn't exist yet
+  [[ -d $2 ]] && return 0
+  echo "extras: cloning $1"
+  git clone -q --depth 1 "$1" "$2" || echo "extras: clone of $1 failed" >&2
+}
+
+# --- Community themes (Omarchy stock themes and our own zelda theme are not here) ---
+while read -r name url; do
+  clone "$url" "$themes/$name"
+done <<'EOF'
+arc-blueberry  https://github.com/vale-c/omarchy-arc-blueberry.git
+dracula        https://github.com/catlee/omarchy-dracula-theme.git
+matrix         https://github.com/BVisagie/omarchy-matrix-theme.git
+neovoid        https://github.com/RiO7MAKK3R/omarchy-neovoid-theme.git
+nes            https://github.com/bjarneo/omarchy-nes-theme.git
+rose-pine-dark https://github.com/guilhermetk/omarchy-rose-pine-dark.git
+sapphire       https://github.com/HANCORE-linux/omarchy-sapphire-theme.git
+sunset-drive   https://github.com/tahayvr/omarchy-sunset-drive-theme.git
+van-gogh       https://github.com/Nirmal314/omarchy-van-gogh-theme.git
+EOF
+
+# --- Home Assistant panel (own repo; connection.json comes encrypted from chezmoi) ---
+clone https://github.com/rewisch/omarchy-homeassistant.git "$plugins/rewisch.homeassistant"
+
+# --- User tools ---
+if command -v rustup >/dev/null && ! rustup default >/dev/null 2>&1; then
+  rustup default stable
+fi
+if command -v mise >/dev/null; then
+  mise install --yes >/dev/null || echo "extras: mise install failed" >&2
+fi
+if command -v uv >/dev/null && ! uv tool list 2>/dev/null | grep -q '^qmk '; then
+  uv tool install qmk
+fi
+
+{{- if .npu }}
+
+# --- Hey Jarvis wake word venv (see the docstring in ~/.local/bin/jarvis-listen) ---
+venv="$HOME/.local/share/wakeword/.venv"
+if [[ ! -x $venv/bin/python ]] && command -v uv >/dev/null; then
+  echo "extras: building the wake word venv"
+  uv venv -q --python 3.12 "$venv"
+  uv pip install -q --python "$venv/bin/python" --no-deps openwakeword==0.6.0
+  uv pip install -q --python "$venv/bin/python" onnxruntime numpy scipy scikit-learn tqdm requests
+  "$venv/bin/python" -c 'from openwakeword.utils import download_models; download_models(["hey_jarvis"])'
+fi
+{{- end }}
+
+# --- Rice layer: render generated/ (re-adds its require/include/source lines) ---
+if [[ -x $HOME/.local/bin/rice-ensure ]]; then
+  "$HOME/.local/bin/rice-ensure" || echo "extras: rice-ensure failed" >&2
+fi
+
+systemctl --user daemon-reload 2>/dev/null || true
