@@ -4,6 +4,7 @@ tmp-gpg-export/
 system/
 packages/
 clones/
+snippets/
 
 # Backups that Omarchy, rice and editors leave next to configs
 **/*.bak
