@@ -16,6 +16,11 @@ snippets/
 .local/bin/tcc-profile
 .config/systemd/user/tcc-profile-watch.service
 .config/systemd/user/default.target.wants/tcc-profile-watch.service
+# TUXEDO only: lesson-tracker (video-course progress) and its bar panel
+.local/bin/lesson-tracker
+.config/systemd/user/lesson-tracker.service
+.config/systemd/user/graphical-session.target.wants/lesson-tracker.service
+.config/omarchy/plugins/rwietl.lessons
 {{- end }}
 
 {{- if not .npu }}

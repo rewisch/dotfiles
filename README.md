@@ -57,7 +57,8 @@ erkennen lassen), Werte in `chezmoi data`:
 
 - `tuxedo` (DMI-Hersteller): TCC-Power-Panel (`rwietl.power`, `tcc-profile`,
   `tcc-profile-watch`), clevo-Blacklist, power-profiles-daemon maskiert,
-  `packages/tuxedo.txt`. Sonst `omarchy.power`.
+  `packages/tuxedo.txt`, `lesson-tracker` (Service + Panel `rwietl.lessons`).
+  Sonst `omarchy.power`.
 - `npu` (AMD XDNA, Modul `amdxdna`): npu-dictate (SUPER+D), „Hey Jarvis“,
   memlock-Drop-ins, `packages/npu.txt`.
 - `monitorScale` (Frage): `hypr/monitors.lua` und `WINIT_X11_SCALE_FACTOR`.
