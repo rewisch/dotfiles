@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "rwietl.netspeed",
+  "name": "Network Speed",
+  "version": "1.0.0",
+  "author": "rwietl",
+  "description": "Live download and upload rate in the bar, with connection details in a card",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Network Speed",
+    "description": "Live download and upload rate, with connection details",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "center"
+  }
+}

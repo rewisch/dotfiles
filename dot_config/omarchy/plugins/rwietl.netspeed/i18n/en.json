@@ -1,0 +1,19 @@
+{
+  "title": "Network",
+  "offline": "Not connected",
+  "tooltip": "Network speed on %1",
+  "tooltip.offline": "No network connection",
+  "download": "Download",
+  "upload": "Upload",
+  "rate": "%1 %2/s",
+  "size": "%1 %2",
+  "graph.caption": "Last minute · peak %1",
+  "row.interface": "Interface",
+  "row.ipv4": "IPv4",
+  "row.ipv6": "IPv6",
+  "row.wifi": "Wi-Fi",
+  "row.received": "Received since boot",
+  "row.sent": "Sent since boot",
+  "wifi.named": "%1 · %2%",
+  "wifi.signal": "%1%"
+}
