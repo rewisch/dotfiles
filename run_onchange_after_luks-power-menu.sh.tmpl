@@ -16,6 +16,13 @@ if [[ $hooks != *" encrypt "* ]]; then
   echo "luks-power-menu: no 'encrypt' hook in the initramfs, skipping"
   exit 0
 fi
+# Omarchy 4.6 draws the unlock prompt with its own boot splash (omarchy-splash)
+# and logs in through greetd. The menu and both themes are built on Plymouth
+# and SDDM, so there is nothing to install there until they are ported.
+if [[ $hooks != *" plymouth "* ]]; then
+  echo "luks-power-menu: no 'plymouth' hook in the initramfs (Omarchy's own boot splash), skipping"
+  exit 0
+fi
 
 src="{{ .chezmoi.sourceDir }}/system/luks"
 logo="$HOME/.local/share/login-logo"

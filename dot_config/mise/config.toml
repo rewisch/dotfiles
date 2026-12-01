@@ -1,5 +1,6 @@
 [tools]
 go = "latest"
+node = "latest"
 zig = "latest"
 zls = "latest"
 

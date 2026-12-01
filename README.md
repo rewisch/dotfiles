@@ -45,7 +45,7 @@ Nur anschauen, nichts anwenden: `chezmoi init <url>`, dann `chezmoi status` /
 | `after_import-gpg` | GPG-Keys + Ownertrust |
 | `after_enable-homeca-check`, `after_install-homeca-root` | Zertifikats-Erinnerung, eigene Root-CA in Browser + System |
 | `after_install-system` | `/etc`-Teil, siehe unten (sudo) |
-| `after_luks-power-menu` | Initramfs-Hook + Boot/Login-Themes „rwietl“, baut Boot-Images neu (nur wenn `encrypt`-Hook vorhanden) |
+| `after_luks-power-menu` | Initramfs-Hook + Boot/Login-Themes „rwietl“, baut Boot-Images neu (nur mit `encrypt`- und `plymouth`-Hook; ab Omarchy 4.6 mit eigenem Boot-Splash und greetd wird nichts installiert) |
 | `after_omarchy-clones` | `omarchy plugin clone` → `omarchy-clone-sync init` → `clones/*.patch` anwenden |
 | `after_omarchy-extras` | Community-Themes, HA-Plugin, rustup/mise/qmk, Wakeword-venv, `rice-ensure` |
 | `once_after_set-theme` | einmalig Theme `zelda-ocarina-of-time` setzen |
