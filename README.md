@@ -10,8 +10,7 @@ Omarchy-Plugins liegen nur als Patch in `clones/`.
 
 ## Neuer Rechner
 
-1. Omarchy normal installieren (mit LUKS, damit das Power-Menü beim Entsperren
-   greift). Gleicher Benutzername `rwietl`. Kanal wie hier: `dev`
+1. Omarchy normal installieren (mit LUKS). Gleicher Benutzername `rwietl`. Kanal wie hier: `dev`
    (Omarchy-Menü → Update → Channel).
 2. WLAN verbinden, dann (chezmoi ist bei Omarchy nicht dabei; age braucht es
    nicht, chezmoi entschlüsselt mit dem eingebauten age):
@@ -45,7 +44,6 @@ Nur anschauen, nichts anwenden: `chezmoi init <url>`, dann `chezmoi status` /
 | `after_import-gpg` | GPG-Keys + Ownertrust |
 | `after_enable-homeca-check`, `after_install-homeca-root` | Zertifikats-Erinnerung, eigene Root-CA in Browser + System |
 | `after_install-system` | `/etc`-Teil, siehe unten (sudo) |
-| `after_luks-power-menu` | Initramfs-Hook + Boot/Login-Themes „rwietl“, baut Boot-Images neu (nur mit `encrypt`- und `plymouth`-Hook; ab Omarchy 4.6 mit eigenem Boot-Splash und greetd wird nichts installiert) |
 | `after_omarchy-clones` | `omarchy plugin clone` → `omarchy-clone-sync init` → `clones/*.patch` anwenden |
 | `after_omarchy-extras` | Community-Themes, HA-Plugin, rustup/mise/qmk, Wakeword-venv, `rice-ensure` |
 | `once_after_set-theme` | einmalig Theme `zelda-ocarina-of-time` setzen |
@@ -76,7 +74,7 @@ erkennen lassen), Werte in `chezmoi data`:
 |---|---|
 | `dot_*`, `private_*` | Home-Dateien (Hyprland-Overrides, Shell, foot, tmux, herdr, yazi, nvim-Extras, eigene Plugins, Hooks, Skripte, systemd-User-Units) |
 | `create_*` | nur beim ersten Mal geschrieben, weil Omarchy/Apps sie danach selbst ändern: `shell.json`, Menü-Erweiterung, `rice.json`, HA-Verbindung |
-| `system/` | Dateien für `/etc` und `/usr/local` (LAN-DNS, VPN-LAN-Bypass, NAS-fstab, udev, modprobe, LUKS-Hook) |
+| `system/` | Dateien für `/etc` und `/usr/local` (LAN-DNS, VPN-LAN-Bypass, NAS-fstab, udev, modprobe) |
 | `packages/` | Paketlisten zusätzlich zu Omarchy |
 | `clones/` | unsere Änderungen an geklonten Omarchy-Plugins (bar, lock, power) als Patch |
 
