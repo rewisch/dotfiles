@@ -2,22 +2,26 @@
 # xrt is held at 2.21.75 (IgnorePkg in /etc/pacman.conf) because Arch's
 # xrt-plugin-amdxdna 2.21.75 does not load against xrt 2.25 (undefined symbol
 # xrt_core::elf_int::get_partition_size), which leaves flm/npu-dictate with
-# "No NPU device available". Tell the user when the hold can go, or is gone.
+# "No NPU device available". Upstream: amd/xdna-driver#1806, Arch
+# packaging/packages/xrt-plugin-amdxdna#4. The plugin and xrt must come from
+# the same xdna-driver snapshot, and no 2.25-based plugin exists yet.
+#
+# Tells the user as soon as Arch ships any plugin build other than the broken
+# 1:2.21.75-2 (AMD's next release may be numbered 2.0, so no version compare),
+# and when the hold is gone while the pair does not match.
 
 notify() { omarchy-notification-send -g 󰍛 "$1" "$2" >/dev/null 2>&1 || echo "$1: $2"; }
 
-ver() { pacman -"$1" "$2" 2>/dev/null | awk -F': *' '/^Version/{print $2; exit}'; }
-xrt_repo=$(ver Si xrt)
-plugin_repo=$(ver Si xrt-plugin-amdxdna)
-upstream() { sed -E 's/^[0-9]+://; s/-[0-9.]+$//' <<<"$1" | cut -d. -f1,2; }
+broken_plugin="1:2.21.75-2"
+plugin_repo=$(pacman -Si xrt-plugin-amdxdna 2>/dev/null | awk -F': *' '/^Version/{print $2; exit}')
 
 if ! grep -Eq '^\s*IgnorePkg\s*=.*\bxrt\b' /etc/pacman.conf; then
-  if [[ $(upstream "$(pacman -Q xrt 2>/dev/null | awk '{print $2}')") != "$(upstream "$(pacman -Q xrt-plugin-amdxdna 2>/dev/null | awk '{print $2}')")" ]]; then
-    notify "NPU: xrt hold missing" "xrt and xrt-plugin-amdxdna differ in version; the NPU may not load. Check flm validate."
+  if ldd -r /usr/lib/libxrt_driver_xdna.so.2 2>&1 | grep -q 'undefined symbol'; then
+    notify "NPU: xrt plugin broken" "xrt-plugin-amdxdna does not load against the installed xrt; the NPU is unavailable. See ~/.config/omarchy/hooks/post-update.d/xrt-hold-check."
   fi
   exit 0
 fi
 
-if [[ -n $xrt_repo && -n $plugin_repo && $(upstream "$xrt_repo") == "$(upstream "$plugin_repo")" ]]; then
-  notify "NPU: xrt hold can go" "Arch now has xrt $xrt_repo and xrt-plugin-amdxdna $plugin_repo. Remove 'IgnorePkg = xrt' from /etc/pacman.conf and update."
+if [[ -n $plugin_repo && $plugin_repo != "$broken_plugin" ]]; then
+  notify "NPU: xrt hold can probably go" "Arch has a new xrt-plugin-amdxdna ($plugin_repo). Remove 'IgnorePkg = xrt' from /etc/pacman.conf, update, then check 'flm validate'."
 fi
