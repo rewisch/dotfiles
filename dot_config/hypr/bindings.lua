@@ -54,5 +54,9 @@ o.bind("SUPER + SHIFT + K", "Kopfhörer toggle", os.getenv("HOME") .. "/.local/b
 -- Guarded like Omarchy's own dictation keys, so it is only bound while a backend is installed.
 if o.dictation_installed() then
   hl.unbind("ALT + SPACE")
+  -- Omarchy also binds push-to-talk on holding Right Alt; on the ch layout that is
+  -- AltGr (@ # | [ ] { }), so a short pause before the second key started dictation.
+  hl.unbind("ALT + Alt_R")
+  hl.unbind("ISO_Level3_Shift")
   o.bind("SUPER + D", "Toggle dictation", "omarchy-dictation toggle")
 end
