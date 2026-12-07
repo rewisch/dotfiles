@@ -1,0 +1,23 @@
+#!/bin/bash
+# xrt is held at 2.21.75 (IgnorePkg in /etc/pacman.conf) because Arch's
+# xrt-plugin-amdxdna 2.21.75 does not load against xrt 2.25 (undefined symbol
+# xrt_core::elf_int::get_partition_size), which leaves flm/npu-dictate with
+# "No NPU device available". Tell the user when the hold can go, or is gone.
+
+notify() { omarchy-notification-send -g 󰍛 "$1" "$2" >/dev/null 2>&1 || echo "$1: $2"; }
+
+ver() { pacman -"$1" "$2" 2>/dev/null | awk -F': *' '/^Version/{print $2; exit}'; }
+xrt_repo=$(ver Si xrt)
+plugin_repo=$(ver Si xrt-plugin-amdxdna)
+upstream() { sed -E 's/^[0-9]+://; s/-[0-9.]+$//' <<<"$1" | cut -d. -f1,2; }
+
+if ! grep -Eq '^\s*IgnorePkg\s*=.*\bxrt\b' /etc/pacman.conf; then
+  if [[ $(upstream "$(pacman -Q xrt 2>/dev/null | awk '{print $2}')") != "$(upstream "$(pacman -Q xrt-plugin-amdxdna 2>/dev/null | awk '{print $2}')")" ]]; then
+    notify "NPU: xrt hold missing" "xrt and xrt-plugin-amdxdna differ in version; the NPU may not load. Check flm validate."
+  fi
+  exit 0
+fi
+
+if [[ -n $xrt_repo && -n $plugin_repo && $(upstream "$xrt_repo") == "$(upstream "$plugin_repo")" ]]; then
+  notify "NPU: xrt hold can go" "Arch now has xrt $xrt_repo and xrt-plugin-amdxdna $plugin_repo. Remove 'IgnorePkg = xrt' from /etc/pacman.conf and update."
+fi

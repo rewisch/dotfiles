@@ -1,5 +1,6 @@
---- a/LockView.qml	2026-11-24 17:41:54.000000000 +0100
-+++ b/LockView.qml	2026-11-02 20:47:12.007751244 +0100
+diff -ru a/LockView.qml b/LockView.qml
+--- a/LockView.qml	2026-12-07 16:59:32.000000000 +0100
++++ b/LockView.qml	2026-12-01 10:12:14.676718350 +0100
 @@ -1,4 +1,6 @@
  import QtQuick
 +import Quickshell
@@ -7,7 +8,7 @@
  import QtQuick.Effects
  import qs.Commons
  import qs.Commons as Commons
-@@ -139,6 +141,60 @@
+@@ -156,6 +158,60 @@
        onPositionChanged: root.wakeRequested()
      }
  

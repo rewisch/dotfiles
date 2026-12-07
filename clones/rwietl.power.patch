@@ -1,5 +1,5 @@
-diff -ruN a/manifest.json b/manifest.json
---- a/manifest.json	2026-12-01 10:12:14.853712901 +0100
+diff -ru a/manifest.json b/manifest.json
+--- a/manifest.json	2026-12-07 20:06:31.998644710 +0100
 +++ b/manifest.json	2026-09-21 22:37:11.099704719 +0200
 @@ -1,10 +1,10 @@
  {
@@ -25,9 +25,9 @@ diff -ruN a/manifest.json b/manifest.json
      "category": "System",
      "allowMultiple": false
    },
-diff -ruN a/Model.js b/Model.js
---- a/Model.js	2026-12-01 09:33:57.000000000 +0100
-+++ b/Model.js	2026-12-01 10:56:55.423733957 +0100
+diff -ru a/Model.js b/Model.js
+--- a/Model.js	2026-12-07 16:59:32.000000000 +0100
++++ b/Model.js	2026-12-07 21:08:06.436340206 +0100
 @@ -20,6 +20,7 @@
    return next
  }
@@ -119,8 +119,8 @@ diff -ruN a/Model.js b/Model.js
    if (!onBattery && percentage >= 1) return t("power.fullyCharged", "Fully charged")
    return t("power.charging", "Charging")
  }
-@@ -156,7 +185,9 @@
-   return !isNaN(n) && n < 80
+@@ -174,7 +203,9 @@
+   return t("power.durationDaysHours", "%1d %2h").replace("%1", f(days)).replace("%2", f(remHours))
  }
  
 -function moveFocus(focusRow, profileIndex, dx, dy, hasLimit, hasTopUp, profileCount) {
@@ -130,7 +130,7 @@ diff -ruN a/Model.js b/Model.js
    var rows = []
    if (hasLimit) rows.push("limit")
    if (hasLimit && hasTopUp) rows.push("topup")
-@@ -167,6 +198,11 @@
+@@ -185,6 +216,11 @@
    var pIdx = clampIndex(profileIndex, profileCount)
  
    if (dy !== 0) {
@@ -142,7 +142,7 @@ diff -ruN a/Model.js b/Model.js
      if (rows.length > 1) {
        rowIdx = clampIndex(rowIdx + (dy > 0 ? 1 : -1), rows.length)
        return { focusRow: rows[rowIdx], profileIndex: pIdx }
-@@ -228,10 +264,12 @@
+@@ -246,10 +282,12 @@
      selectProfileIndex: selectProfileIndex,
      parseKeyValue: parseKeyValue,
      parseProfiles: parseProfiles,
@@ -155,9 +155,9 @@ diff -ruN a/Model.js b/Model.js
      modeLabel: modeLabel,
      profileLabel: profileLabel,
      localizeReading: localizeReading,
-diff -ruN a/Panel.qml b/Panel.qml
---- a/Panel.qml	2026-12-01 09:33:57.000000000 +0100
-+++ b/Panel.qml	2026-12-01 10:57:10.980057171 +0100
+diff -ru a/Panel.qml b/Panel.qml
+--- a/Panel.qml	2026-12-07 16:59:32.000000000 +0100
++++ b/Panel.qml	2026-12-07 20:06:32.019152700 +0100
 @@ -1,4 +1,5 @@
  import QtQuick
 +import Quickshell
@@ -182,7 +182,7 @@ diff -ruN a/Panel.qml b/Panel.qml
    readonly property bool batteryPresent: {
      var device = UPower.displayDevice
      return !!(device && device.isPresent)
-@@ -59,7 +62,8 @@
+@@ -60,7 +63,8 @@
        dy,
        chargeLimitSupported,
        showTopUpButton,
@@ -192,7 +192,7 @@ diff -ruN a/Panel.qml b/Panel.qml
      )
      focusRow = next.focusRow
      profileIndex = next.profileIndex
-@@ -83,6 +87,15 @@
+@@ -84,6 +88,15 @@
      return Model.batteryIcon(device, root.discharging, upowerStates(), root.chargeRateFresh, root.activeChargeLimit)
    }
  
@@ -208,7 +208,7 @@ diff -ruN a/Panel.qml b/Panel.qml
    function modeLabel() {
      var device = UPower.displayDevice
      return Model.modeLabel(device, root.discharging, upowerStates(), Commons.I18n.t, root.chargeRateFresh, root.activeChargeLimit)
-@@ -129,7 +142,7 @@
+@@ -130,7 +143,7 @@
  
    readonly property bool charging: {
      var d = UPower.displayDevice
@@ -217,7 +217,7 @@ diff -ruN a/Panel.qml b/Panel.qml
    }
  
    readonly property color batteryFillColor: {
-@@ -212,17 +225,10 @@
+@@ -213,17 +226,10 @@
  
    property string deferredProfile: ""
  
@@ -238,7 +238,7 @@ diff -ruN a/Panel.qml b/Panel.qml
    }
  
    property bool batteryRefreshPending: false
-@@ -242,7 +248,7 @@
+@@ -243,7 +249,7 @@
  
      refreshBatteryInfo()
      usage = Model.usageChart(batteryService ? batteryService.usage : null, Math.floor(Date.now() / 1000))
@@ -247,7 +247,7 @@ diff -ruN a/Panel.qml b/Panel.qml
    }
  
    function updateBatteryInfo(raw) {
-@@ -270,7 +276,7 @@
+@@ -271,7 +277,7 @@
      activeProfile = parsed.activeProfile
      profileIndex = parsed.profileIndex
      if (opened && !cursorActive) {
@@ -256,7 +256,7 @@ diff -ruN a/Panel.qml b/Panel.qml
        if (idx >= 0) profileIndex = idx
      }
    }
-@@ -280,10 +286,10 @@
+@@ -281,10 +287,10 @@
      // Reflect the chosen profile immediately; on failure or daemon change, the
      // exit/reactive handlers reconcile back to the true active profile.
      deferredProfile = ""
@@ -270,7 +270,7 @@ diff -ruN a/Panel.qml b/Panel.qml
      actionProc.running = true
    }
  
-@@ -334,7 +340,7 @@
+@@ -335,7 +341,7 @@
          syncActiveProfile(batteryService.activePowerProfile)
        chargeLimitError = ""
        refresh()
@@ -279,7 +279,7 @@ diff -ruN a/Panel.qml b/Panel.qml
        profileIndex = idx >= 0 ? idx : 0
        focusRow = "profile"
        cursorActive = false
-@@ -374,24 +380,16 @@
+@@ -382,24 +388,16 @@
  
    Process {
      id: profilesProc
@@ -307,7 +307,7 @@ diff -ruN a/Panel.qml b/Panel.qml
      }
    }
  
-@@ -457,7 +455,7 @@
+@@ -465,7 +463,7 @@
      anchors.fill: parent
      bar: root.bar
      text: root.batteryIcon()
@@ -316,7 +316,7 @@ diff -ruN a/Panel.qml b/Panel.qml
      tooltipText: ""
      onPressed: function(b) {
        if (!root.batteryPresent) return
-@@ -974,19 +972,18 @@
+@@ -990,19 +988,18 @@
            spacing: Style.space(10)
  
            PanelSectionHeader {
@@ -340,7 +340,7 @@ diff -ruN a/Panel.qml b/Panel.qml
  
              Repeater {
                model: root.profiles
-@@ -994,16 +991,16 @@
+@@ -1010,16 +1007,16 @@
                  required property var modelData
                  required property int index
                  width: profileRow.cellWidth

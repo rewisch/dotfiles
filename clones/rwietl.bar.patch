@@ -1,14 +1,14 @@
 diff -ru a/Bar.qml b/Bar.qml
---- a/Bar.qml	2026-11-30 20:10:03.000000000 +0100
-+++ b/Bar.qml	2026-11-30 20:49:39.426260064 +0100
-@@ -123,7 +123,28 @@
-     return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t)
-   }
+--- a/Bar.qml	2026-12-07 16:59:32.000000000 +0100
++++ b/Bar.qml	2026-12-07 21:08:19.236283660 +0100
+@@ -119,7 +119,29 @@
+   readonly property bool consoleFading: consoleBlendAnimation.running || consoleBlend !== (consoleShown ? 1 : 0)
  
--  property color barForeground: useTransparentForeground ? mixColor(transparentForeground, themeForeground, consoleBlend) : themeForeground
+   // Alpha is mixed too, so translucent theme text stays translucent.
+-  property color barForeground: useTransparentForeground ? Util.mix(transparentForeground, themeForeground, consoleBlend) : themeForeground
 +  // Rice: a floating bar draws its own translucent theme background, so it
 +  // keeps the theme foreground instead of the wallpaper-contrast one.
-+  property color barForeground: (useTransparentForeground && !riceFloat) ? mixColor(transparentForeground, themeForeground, consoleBlend) : themeForeground
++  property color barForeground: (useTransparentForeground && !riceFloat) ? Util.mix(transparentForeground, themeForeground, consoleBlend) : themeForeground
 +
 +  // Rice floating geometry, from ~/.config/rice/generated/shell.json (written
 +  // by ~/.local/bin/rice). Missing or off renders exactly like the stock bar.
@@ -28,10 +28,11 @@ diff -ru a/Bar.qml b/Bar.qml
 +    }
 +    onLoadFailed: root.riceBar = {}
 +  }
++
    property bool foregroundAnimationWanted: true
    readonly property bool foregroundAnimationEnabled: foregroundAnimationWanted && !consoleFading
    property color background: Commons.Color.bar.background
-@@ -1900,7 +1921,9 @@
+@@ -1999,7 +2021,9 @@
      }
  
      // The same thickness the bar publishes for its screen (screenBarSizes).
@@ -42,7 +43,7 @@ diff -ru a/Bar.qml b/Bar.qml
  
      // The surface is the strip and nothing more: a drag that strays off it
      // keeps the pointer because the compositor holds a pressed surface's
-@@ -2059,6 +2082,8 @@
+@@ -2158,6 +2182,8 @@
      }
  
      // The bar itself, along its screen edge.
@@ -51,7 +52,7 @@ diff -ru a/Bar.qml b/Bar.qml
      Item {
        id: barStrip
        opacity: barWindow.settle === "" && !barWindow.resizeDue ? 1 : 0
-@@ -2070,7 +2095,7 @@
+@@ -2169,7 +2195,7 @@
  
        Rectangle {
          anchors.fill: parent
@@ -60,7 +61,7 @@ diff -ru a/Bar.qml b/Bar.qml
        }
  
        // Fills a clear or glassy bar with the theme background while the Quake
-@@ -2083,8 +2108,23 @@
+@@ -2182,8 +2208,23 @@
          opacity: root.consoleBlend
        }
  
@@ -85,7 +86,7 @@ diff -ru a/Bar.qml b/Bar.qml
          sourceComponent: root.vertical ? verticalBar : horizontalBar
        }
      }
-@@ -2185,7 +2225,7 @@
+@@ -2284,7 +2325,7 @@
            window: barWindow
            pool: horizontalPool
            anchors.left: parent.left
@@ -94,7 +95,7 @@ diff -ru a/Bar.qml b/Bar.qml
            anchors.verticalCenter: parent.verticalCenter
          }
  
-@@ -2194,7 +2234,7 @@
+@@ -2293,7 +2334,7 @@
            pool: horizontalPool
            id: rightModules
            anchors.right: parent.right
