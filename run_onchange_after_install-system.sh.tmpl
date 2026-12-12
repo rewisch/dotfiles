@@ -1,6 +1,6 @@
 #!/bin/bash
 # System-level setup outside $HOME (asks for sudo). Idempotent: only files that
-# differ are installed. Re-runs when anything in system/ (except luks/) changes.
+# differ are installed. Re-runs when anything in system/ changes.
 {{- range $f := list "net/vpn-lan-bypass" "net/vpn-lan-bypass.service" "net/90-vpn-lan-dns" "net/90-lan-home-dns.conf.age" "net/fstab-nas.age" "hw/50-qmk.rules" "hw/hid_apple.conf" "tuxedo/blacklist-clevo-xsm-wmi.conf" }}
 # {{ $f }} {{ include (printf "system/%s" $f) | sha256sum }}
 {{- end }}

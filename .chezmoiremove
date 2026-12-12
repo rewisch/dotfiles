@@ -1,0 +1,2 @@
+.local/share/login-logo
+.config/omarchy/hooks/post-update.d/luks-power-menu-check
