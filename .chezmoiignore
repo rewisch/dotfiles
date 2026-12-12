@@ -34,4 +34,6 @@ snippets/
 .config/omarchy/defaults/dictation
 .config/systemd/user/jarvis-wake.service
 .config/systemd/user/graphical-session.target.wants/jarvis-wake.service
+# xrt hold (NPU driver plugin) check after Omarchy updates
+.config/omarchy/hooks/post-update.d/xrt-hold-check
 {{- end }}
