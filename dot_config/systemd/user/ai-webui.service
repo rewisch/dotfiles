@@ -1,0 +1,15 @@
+[Unit]
+Description=Open WebUI (local, offline) on 127.0.0.1:3000
+Wants=ai-api.service
+After=ai-api.service
+
+[Service]
+Type=simple
+EnvironmentFile=%h/ai/config/open-webui.env
+ExecStart=%h/.local/bin/open-webui serve --host 127.0.0.1 --port 3000
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=default.target

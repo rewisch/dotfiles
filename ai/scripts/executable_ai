@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# ai — control the local, offline AI stack (llama-swap + llama.cpp + Open WebUI + coding agents)
+set -euo pipefail
+
+AI=${AI_HOME:-$HOME/ai}
+API=http://127.0.0.1:8080
+WEBUI=http://127.0.0.1:3000
+export LD_LIBRARY_PATH=$AI/bin/llama.cpp${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+
+die() { echo "ai: $*" >&2; exit 1; }
+api_up() { curl -sf -m 2 "$API/health" >/dev/null 2>&1; }
+
+start_api() {
+  if api_up; then return; fi
+  systemctl --user start ai-api.service
+  for _ in $(seq 1 50); do api_up && return; sleep 0.2; done
+  die "API did not come up; see: journalctl --user -u ai-api -n 50"
+}
+
+# Load a model now (otherwise llama-swap loads it on first request). Waits until ready.
+load() {
+  local m=$1; start_api
+  echo "loading $m ..."
+  local t0=$(date +%s.%N)
+  curl -sf -m 900 "$API/upstream/$m/health" >/dev/null || die "model $m failed to load; see: ai logs"
+  awk -v m="$m" -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN{printf "ready: %s (%.1fs)\n", m, b-a}'
+}
+
+running() { curl -sf -m 2 "$API/running" 2>/dev/null | python3 -I -c 'import json,sys;[print(r["model"],r["state"]) for r in json.load(sys.stdin).get("running",[])]' 2>/dev/null; }
+
+usage() { cat <<EOF
+usage: ai <command>
+
+  start                 start the API server (llama-swap on $API, models load on demand)
+  chat | fast           load gpt-oss-20b         (everyday model)
+  coder | code-model    load qwen3-coder-next    (128K context coding model)
+  coder-256k            load qwen3-coder-next with 256K context
+  switch <model>        unload current model and load <model>
+  unload                unload all models (API keeps running)
+  models                list model IDs served by the API
+  webui                 start Open WebUI on $WEBUI (and the API) and open it
+  code [dir]            start OpenCode agent in [dir] (default: current dir)
+  aider [args]          start Aider (terminal pair-programming) on the local coder model
+  stop                  stop everything (models, API, Open WebUI)
+  status | health       processes, loaded model, VRAM / RAM / swap / temps
+  bench [args]          run benchmarks (see: ai bench --help)
+  offline-test          run the full stack inside a network namespace with no internet
+  logs [api|webui]      follow logs
+EOF
+}
+
+cmd=${1:-help}; shift || true
+case $cmd in
+  start|api) start_api; echo "API: $API/v1  (UI: $API/ui)";;
+  chat|fast) load gpt-oss-20b;;
+  coder|code-model) load qwen3-coder-next;;
+  coder-256k) load qwen3-coder-next-256k;;
+  switch) [[ $# -ge 1 ]] || die "usage: ai switch <model>"; load "$1";;
+  unload) api_up && curl -sf "$API/api/models/unload" -X POST >/dev/null; echo "all models unloaded";;
+  models) start_api; curl -sf "$API/v1/models" | python3 -I -c 'import json,sys;[print(m["id"]) for m in json.load(sys.stdin)["data"]]';;
+  webui|ui)
+    start_api; systemctl --user start ai-webui.service
+    echo -n "waiting for Open WebUI "; for _ in $(seq 1 120); do curl -sf -m 2 $WEBUI/health >/dev/null && break; echo -n .; sleep 1; done; echo
+    echo "Open WebUI: $WEBUI"; command -v xdg-open >/dev/null && xdg-open $WEBUI >/dev/null 2>&1 &;;
+  code|opencode)
+    command -v opencode >/dev/null || die "opencode not installed (sudo pacman -S opencode)"
+    export OPENCODE_DISABLE_FREE_MODELS=1
+    start_api; cd "${1:-.}"; exec opencode;;
+  aider)
+    start_api
+    export LITELLM_LOCAL_MODEL_COST_MAP=True AIDER_ANALYTICS=false
+    exec aider --config "$AI/config/aider.conf.yml" "$@";;
+  stop)
+    systemctl --user stop ai-webui.service ai-api.service 2>/dev/null || true
+    pkill -u "$USER" -f "$AI/bin/llama.cpp/llama-server" 2>/dev/null || true
+    echo "stopped: Open WebUI, API, all models";;
+  status|health) exec "$AI/scripts/ai-status";;
+  bench) exec "$AI/scripts/ai-bench" "$@";;
+  offline-test) exec "$AI/scripts/ai-offline-test" "$@";;
+  logs)
+    case ${1:-api} in
+      api) journalctl --user -u ai-api -f -n 100;;
+      webui) journalctl --user -u ai-webui -f -n 100;;
+      *) die "logs api|webui";;
+    esac;;
+  help|-h|--help) usage;;
+  *) usage; exit 1;;
+esac

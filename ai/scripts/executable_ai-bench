@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# ai bench — benchmarks for the local models.
+#   ai bench quick [model]      end-to-end API test, short (speed + tools + code)
+#   ai bench full  [model]      end-to-end API test incl. long prompts + extended session
+#   ai bench sweep-qwen         llama-bench sweep: n-cpu-moe / threads / KV type / depth for Qwen3-Coder-Next
+#   ai bench sweep-gptoss       llama-bench sweep: KV type / ubatch / depth for GPT-OSS 20B
+# Results go to ~/ai/bench/.
+set -euo pipefail
+AI=$HOME/ai; L=$AI/bin/llama.cpp; M=$AI/models; OUT=$AI/bench
+export LD_LIBRARY_PATH=$L
+ts=$(date +%Y%m%d-%H%M%S)
+QWEN=$M/Qwen3-Coder-Next-abliterated-Q4_K_M.gguf
+GPTOSS=$M/gpt-oss-20b-MXFP4.gguf
+
+need_free_gpu() {
+  # llama-bench loads its own copy: make sure no served model is holding VRAM/RAM
+  curl -sf -m 5 -X POST http://127.0.0.1:8080/api/models/unload >/dev/null 2>&1 || true
+  sleep 2
+}
+bench() { "$L/llama-bench" -o jsonl "$@"; }
+
+case ${1:-help} in
+  quick) "$AI/scripts/ai-bench-api.py" "${2:-gpt-oss-20b}" --ctx-sizes 1000,8000 --tool-rounds 2 --skip session ;;
+  full)  m=${2:-qwen3-coder-next}
+         sizes=1000,16000,60000; [[ $m == *256k ]] && sizes=1000,16000,60000,120000,240000
+         [[ $m == qwen3-coder-next ]] && sizes=1000,16000,60000,120000
+         "$AI/scripts/ai-bench-api.py" "$m" --ctx-sizes $sizes ;;
+  sweep-qwen)
+    need_free_gpu; f=$OUT/sweep-qwen-$ts.jsonl
+    # 1) expert offload depth (how many layers' experts stay in RAM) at short context
+    for n in ${NCMOE:-34 36 38 40 44 48}; do
+      bench -m $QWEN -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -ncmoe $n -t 8 -ub 4096 -b 4096 -p 4096 -n 128 -r 2 | tee -a $f || echo "ncmoe=$n failed (OOM?)"
+    done
+    # 2) threads (P-cores = CPUs 0-15 on the 14900KF)
+    for t in 6 8 12 16 24; do
+      bench -m $QWEN -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -ncmoe ${BEST_NCMOE:-40} -t $t -ub 4096 -b 4096 -p 4096 -n 128 -r 2 | tee -a $f
+    done ;;
+  sweep-gptoss)
+    need_free_gpu; f=$OUT/sweep-gptoss-$ts.jsonl
+    for ctk in f16 q8_0; do for ub in 512 2048; do
+      bench -m $GPTOSS -ngl 99 -fa 1 -ctk $ctk -ctv $ctk -t 8 -ub $ub -b 2048 -p 4096 -n 128 -r 3 | tee -a $f
+    done; done
+    for d in 0 16384 32768 65536 120000; do
+      bench -m $GPTOSS -ngl 99 -fa 1 -t 8 -ub 2048 -b 2048 -p 2048 -n 128 -d $d -r 1 | tee -a $f || echo "depth $d failed"
+    done ;;
+  *) sed -n '2,8p' "$0" ;;
+esac

@@ -1,0 +1,18 @@
+[Unit]
+Description=Local AI API (llama-swap -> llama.cpp), OpenAI-compatible on 127.0.0.1:8080
+After=network.target
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=%h/ai/bin/llama.cpp
+ExecStart=%h/ai/bin/llama-swap --config %h/ai/config/llama-swap.yaml --listen 127.0.0.1:8080 --watch-config
+Restart=on-failure
+RestartSec=3
+# keep the desktop responsive while a model runs
+Nice=2
+# make sure models are freed on stop
+KillMode=control-group
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "update": "disable",
+  "share": "disabled",
+  "websearch": false,
+  "model": "local/qwen3-coder-next",
+  "agents": {
+    "title": { "model": "local/qwen3-coder-next" }
+  },
+  "providers": {
+    "local": {
+      "name": "Local llama.cpp (llama-swap)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:8080/v1", "timeout": false, "chunkTimeout": false },
+      "models": {
+        "qwen3-coder-next": {
+          "name": "Qwen3-Coder-Next abliterated (128K, local)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 131072, "output": 32768 }
+        },
+        "qwen3-coder-next-256k": {
+          "name": "Qwen3-Coder-Next abliterated (256K, local)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 262144, "output": 32768 }
+        },
+        "gpt-oss-20b": {
+          "name": "GPT-OSS 20B (local, fast)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        }
+      }
+    }
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "local", "effect": "allow" },
+    { "action": "websearch.use", "resource": "*", "effect": "deny" },
+    { "action": "experimental.server.pair", "resource": "*", "effect": "deny" },
+    { "action": "tool.use", "resource": "webfetch:*", "effect": "deny" }
+  ],
+  "permissions": [
+    { "action": "edit", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "ls *", "effect": "allow" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+    { "action": "shell", "resource": "sudo *", "effect": "deny" },
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "webfetch", "resource": "*", "effect": "deny" }
+  ]
+}

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# ai offline-test — prove the stack works with NO internet.
+# Runs llama-swap, Open WebUI and test clients inside a fresh network namespace (unshare -rn)
+# that only has a loopback interface. No root, no firewall changes.
+# The normal services are stopped first (they hold ports 8080/3000 in the host namespace
+# and the GPU memory), and are NOT restarted afterwards.
+set -uo pipefail
+AI=$HOME/ai
+MODEL=${1:-gpt-oss-20b}
+systemctl --user stop ai-webui.service ai-api.service 2>/dev/null || true
+sleep 2
+exec unshare -rn --kill-child bash -s "$AI" "$MODEL" <<'EOS'
+AI=$1; MODEL=$2; ok=0; fail=0
+pass() { echo "PASS  $*"; ok=$((ok+1)); }
+bad()  { echo "FAIL  $*"; fail=$((fail+1)); }
+ip link set lo up
+echo "== namespace interfaces:"; ip -br addr
+if curl -s -m 5 https://huggingface.co >/dev/null 2>&1; then bad "internet reachable inside namespace"; else pass "no internet inside namespace"; fi
+export LD_LIBRARY_PATH=$AI/bin/llama.cpp
+$AI/bin/llama-swap --config $AI/config/llama-swap.yaml --listen 127.0.0.1:8080 > /tmp/offline-llama-swap.$$.log 2>&1 &
+set -a; . $AI/config/open-webui.env; set +a
+open-webui serve --host 127.0.0.1 --port 3000 > /tmp/offline-webui.$$.log 2>&1 &
+for _ in $(seq 60); do curl -sf -m1 127.0.0.1:8080/health >/dev/null && break; sleep 0.5; done
+
+# 1. raw inference + streaming
+r=$(curl -sf -m 600 127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: OFFLINE OK\"}],\"max_tokens\":400}")
+grep -q 'OFFLINE OK' <<<"$r" && pass "inference ($MODEL)" || bad "inference: ${r:0:200}"
+n=$(curl -sN -m 300 127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$MODEL\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Count 1 to 5\"}],\"max_tokens\":300}" | grep -c '^data:')
+[[ $n -gt 3 ]] && pass "streaming ($n SSE chunks)" || bad "streaming"
+
+# 2. tool calling
+r=$(curl -sf -m 300 127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' -d "{\"model\":\"$MODEL\",
+  \"messages\":[{\"role\":\"user\",\"content\":\"What is the weather in Bern?\"}],\"max_tokens\":1000,
+  \"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]}}}]}")
+grep -q '"get_weather"' <<<"$r" && pass "tool calling" || bad "tool calling: ${r:0:300}"
+
+# 3. Open WebUI: health, models from local API, offline embedding model loads
+for _ in $(seq 180); do curl -sf -m1 127.0.0.1:3000/health >/dev/null && break; sleep 1; done
+curl -sf -m 5 127.0.0.1:3000/health >/dev/null && pass "Open WebUI up" || bad "Open WebUI not up (see /tmp/offline-webui.$$.log)"
+grep -qiE 'LocalEntryNotFound|outgoing traffic has been disabled' /tmp/offline-webui.$$.log && bad "embedding model missing offline" || pass "embedding model loaded from local cache"
+python3 -I - <<'PY' && pass "Open WebUI lists local models" || bad "Open WebUI model list"
+import json,urllib.request
+# single-user mode (WEBUI_AUTH=False): get a session token without credentials
+tok=json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:3000/api/v1/auths/signin",data=b'{"email":"","password":""}',headers={"Content-Type":"application/json"})))["token"]
+ms=json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:3000/api/models",headers={"Authorization":"Bearer "+tok})))["data"]
+ids=[m["id"] for m in ms]; print("   webui models:",ids); assert "gpt-oss-20b" in ids
+PY
+
+# 4. coding agent (Aider) end-to-end on a scratch git repo
+if command -v aider >/dev/null; then
+  d=$(mktemp -d); cd $d && git init -q && echo 'def add(a, b):\n    return a - b' > calc.py && git add . && git -c user.email=t@t -c user.name=t commit -qm init
+  printf 'def add(a, b):\n    return a - b\n' > calc.py
+  LITELLM_LOCAL_MODEL_COST_MAP=True timeout 600 aider --config $AI/config/aider.conf.yml --model openai/$MODEL --weak-model openai/$MODEL --editor-model openai/$MODEL \
+     --yes-always --no-auto-commits --message "Fix the bug in calc.py: add must return the sum." calc.py > /tmp/offline-aider.$$.log 2>&1
+  python3 -I -c "import sys; sys.path.insert(0,'$d'); import calc; assert calc.add(2,3)==5" && pass "Aider edited code offline" || bad "Aider (see /tmp/offline-aider.$$.log)"
+fi
+
+# 5. OpenCode non-interactive run, if installed
+if command -v opencode >/dev/null; then
+  d=$(mktemp -d); cd $d && git init -q && printf 'def mul(a, b):\n    return a + b\n' > m.py
+  timeout 900 opencode run --standalone --auto -m local/$MODEL "Fix the bug in m.py so mul returns the product. Only edit m.py." > /tmp/offline-opencode.$$.log 2>&1
+  python3 -I -c "import sys; sys.path.insert(0,'$d'); import m; assert m.mul(3,4)==12" && pass "OpenCode edited code offline" || bad "OpenCode (see /tmp/offline-opencode.$$.log)"
+fi
+
+echo; echo "offline test: $ok passed, $fail failed"
+curl -s -m 30 -X POST 127.0.0.1:8080/api/models/unload >/dev/null 2>&1
+kill %1 %2 2>/dev/null; sleep 3; pkill -f "$AI/bin/llama.cpp/llama-server" 2>/dev/null; wait 2>/dev/null
+exit $fail
+EOS

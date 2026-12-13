@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# ai status — health of the local AI stack and the machine
+API=http://127.0.0.1:8080
+b() { printf '\e[1m%s\e[0m\n' "$*"; }
+
+b "Services"
+for u in ai-api ai-webui; do printf '  %-9s %s\n' "$u" "$(systemctl --user is-active $u.service 2>/dev/null)"; done
+b "Loaded model"
+if curl -sf -m 2 $API/health >/dev/null; then
+  r=$(curl -sf -m 2 $API/running | python3 -I -c 'import json,sys;print("\n".join("  %s (%s)"%(x["model"],x["state"]) for x in json.load(sys.stdin).get("running",[])) or "  none (loads on first request)")')
+  echo "$r"
+else echo "  API not running"; fi
+b "GPU"
+nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,pcie.link.gen.current,pcie.link.width.current --format=csv,noheader | \
+  awk -F', ' '{printf "  %s  VRAM %s / %s  util %s  %s°C  %s  PCIe gen%s x%s\n",$1,$2,$3,$4,$5,$6,$7,$8}'
+nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader | awk -F', ' '{n=$2; sub(/ .*/,"",n); sub(/.*\//,"",n); printf "  %-7s %-16s %s\n",$1,n,$3}'
+b "Memory"
+free -h | sed 's/^/  /'
+b "llama-server processes"
+ps -o pid,rss,pcpu,etime,args -C llama-server 2>/dev/null | awk 'NR==1{print "  "$0; next}{printf "  %s %6.1fG %s %s %s\n",$1,$2/1048576,$3,$4,substr($0,index($0,$5),120)}'
+b "CPU"
+printf '  load %s   max core temp %s\n' "$(cut -d' ' -f1-3 /proc/loadavg)" \
+  "$(sensors 2>/dev/null | awk '/^Package id 0/{print $4}')"
+b "Disk (models)"
+du -sh "$HOME/ai/models" 2>/dev/null | sed 's/^/  /'; df -h "$HOME" | tail -1 | awk '{print "  free: "$4" of "$2}'
+b "Listening sockets (should all be 127.0.0.1)"
+ss -ltnp 2>/dev/null | grep -E 'llama|open-webui|python|:(8080|3000|1000[0-9]) ' | awk '{print "  "$4"  "$6}'

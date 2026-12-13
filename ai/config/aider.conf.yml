@@ -1,0 +1,21 @@
+# Aider -> local llama-swap API. No cloud, no analytics.
+openai-api-base: http://127.0.0.1:8080/v1
+openai-api-key: local-no-key
+model: openai/qwen3-coder-next
+weak-model: openai/qwen3-coder-next   # same model -> no model swap for commit messages
+editor-model: openai/qwen3-coder-next
+edit-format: diff
+model-metadata-file: /home/rwietl/ai/config/aider.model.metadata.json
+model-settings-file: /home/rwietl/ai/config/aider.model.settings.yml
+analytics-disable: true
+check-update: false
+show-release-notes: false
+show-model-warnings: false
+# keep the human in control initially
+auto-commits: false
+dirty-commits: false
+suggest-shell-commands: true   # aider always asks before running a suggested command
+yes-always: false
+gitignore: false               # don't auto-edit the project's .gitignore
+map-tokens: 4096               # repo map budget (whole-repo understanding)
+stream: true

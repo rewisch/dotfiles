@@ -1,0 +1,82 @@
+# llama-swap: one OpenAI-compatible endpoint on 127.0.0.1:8080 for all local models.
+# Only one model is loaded at a time (default swap behaviour); idle models unload after ttl.
+# Tuned values come from ~/ai/bench (see ~/ai/REPORT.md).
+
+healthCheckTimeout: 600
+logLevel: info
+logToStdout: "proxy"
+startPort: 10001
+sendLoadingState: true
+globalTTL: 1800            # unload any model after 30 min idle
+helpagent:
+  disable: true            # no help chat
+performance:
+  every: 15s
+
+macros:
+  llama: "${env.HOME}/ai/bin/llama.cpp/llama-server --host 127.0.0.1 --port ${PORT} --no-webui --metrics"
+  models: "${env.HOME}/ai/models"
+
+  # ---- Qwen3-Coder-Next abliterated (80B-A3B MoE, qwen3next arch) ----
+  # all layers on GPU, expert FFNs of the first N layers kept in system RAM (mmap'd page cache)
+  qwen_common: >-
+    --model ${models}/Qwen3-Coder-Next-abliterated-Q4_K_M.gguf
+    --alias qwen3-coder-next
+    --n-gpu-layers 99
+    --flash-attn on
+    --cache-type-k q8_0 --cache-type-v q8_0
+    --threads 8 --threads-batch 16
+    --batch-size 4096 --ubatch-size 4096
+    --parallel 1 --jinja
+    --temp 1.0 --top-p 0.95 --top-k 40 --min-p 0.01 --repeat-penalty 1.0
+
+  # ---- GPT-OSS 20B (native MXFP4) — fully in VRAM ----
+  gptoss_common: >-
+    --model ${models}/gpt-oss-20b-MXFP4.gguf
+    --alias gpt-oss-20b
+    --n-gpu-layers 99
+    --flash-attn on
+    --cache-type-k f16 --cache-type-v f16
+    --threads 8
+    --batch-size 2048 --ubatch-size 512
+    --parallel 1 --jinja
+    --temp 1.0 --top-p 1.0 --top-k 0
+
+models:
+  "qwen3-coder-next":
+    name: "Qwen3-Coder-Next abliterated 80B-A3B Q4_K_M (128K)"
+    description: "Advanced coding model, 131072 ctx, MoE experts partly in RAM"
+    cmd: |
+      ${llama} ${qwen_common}
+      --ctx-size 131072
+      --n-cpu-moe 40
+    capabilities: {tools: true, context: 131072, in: [text], out: [text]}
+    ttl: 1800
+
+  "qwen3-coder-next-256k":
+    name: "Qwen3-Coder-Next abliterated 80B-A3B Q4_K_M (256K)"
+    description: "Same model with the full native 262144 context"
+    cmd: |
+      ${llama} ${qwen_common}
+      --ctx-size 262144
+      --n-cpu-moe 42
+    capabilities: {tools: true, context: 262144, in: [text], out: [text]}
+    ttl: 1800
+
+  "gpt-oss-20b":
+    name: "GPT-OSS 20B MXFP4"
+    description: "Fast everyday model, fully in VRAM, full native 128K context"
+    cmd: |
+      ${llama} ${gptoss_common}
+      --ctx-size 131072
+    capabilities: {tools: true, context: 131072, in: [text], out: [text]}
+    ttl: 1800
+    filters:
+      # reasoning effort selectable by model id: gpt-oss-20b (medium), gpt-oss-20b:low, gpt-oss-20b:high
+      setParamsByID:
+        "${MODEL_ID}":
+          chat_template_kwargs: {reasoning_effort: medium}
+        "${MODEL_ID}:low":
+          chat_template_kwargs: {reasoning_effort: low}
+        "${MODEL_ID}:high":
+          chat_template_kwargs: {reasoning_effort: high}

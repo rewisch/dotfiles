@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Rate-limited, resumable model downloads with SHA256 verification.
+# Rate limit keeps the ~140 Mbit/s home line from saturating (bufferbloat breaks DNS).
+set -euo pipefail
+RATE=${RATE:-10M}
+M=~/ai/models
+dl() { # url file sha256
+  local url=$1 out=$M/$2 sha=$3
+  if [[ -f $out.verified ]]; then echo "already verified: $2"; return; fi
+  echo "$(date +%T) downloading $2"
+  curl -L --fail --retry 20 --retry-delay 10 --retry-all-errors -C - --limit-rate "$RATE" -o "$out" "$url"
+  echo "$(date +%T) verifying $2"
+  echo "$sha  $out" | sha256sum -c - && touch "$out.verified"
+}
+dl https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf \
+   gpt-oss-20b-MXFP4.gguf 27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901
+QSHA=$(curl -s "https://huggingface.co/api/models/bartowski/huihui-ai_Qwen3-Coder-Next-abliterated-GGUF/tree/main" | python3 -I -c "import json,sys;print([f['lfs']['oid'] for f in json.load(sys.stdin) if f['path'].endswith('abliterated-Q4_K_M.gguf')][0])")
+dl https://huggingface.co/bartowski/huihui-ai_Qwen3-Coder-Next-abliterated-GGUF/resolve/main/huihui-ai_Qwen3-Coder-Next-abliterated-Q4_K_M.gguf \
+   Qwen3-Coder-Next-abliterated-Q4_K_M.gguf "$QSHA"
+echo "$(date +%T) ALL DONE"
