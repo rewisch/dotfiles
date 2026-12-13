@@ -9,7 +9,7 @@ Status 2026-12-13 (day 1): **GPT-OSS 20B stack complete, benchmarked and verifie
 |---|---|
 | OS | Omarchy (Arch), kernel 7.3.6-17-omarchy |
 | CPU | Intel i9-14900KF, 8 P-cores (CPUs 0-15 w/ HT) + 16 E-cores (16-31), AVX2/AVX-VNNI, no AVX-512 |
-| RAM | 62 GiB usable DDR5 (speed: run `sudo dmidecode -t 17 \| grep Speed`), swap 62.6 GiB file + 8 GiB zram, swappiness 1 |
+| RAM | 2 × 32 GB Corsair DDR5 (CMK5X32G2B56Z40A2, rated 5600 CL40), **running at 4800 MT/s — XMP off**; 62 GiB usable; swap 62.6 GiB file + 8 GiB zram, swappiness 1 |
 | GPU | RTX 5080 16 GB (sm_120 Blackwell), driver 620.85.02, CUDA 13.5 UMD, PCIe gen5 x16 |
 | Disk | 1.9 TB NVMe (LUKS), 1.7 TB free |
 
@@ -134,6 +134,9 @@ local cache, WebUI lists local models, Aider edited code, OpenCode edited code.
 Needs internet: downloading models/updates, `uv tool upgrade`, `pacman -Syu`, web search (disabled).
 
 ## Known limitations
+
+- RAM runs at 4800 MT/s instead of its rated 5600 (XMP disabled in BIOS). Irrelevant for GPT-OSS (all in VRAM), but Qwen's
+  expert weights live in RAM and its generation speed is bandwidth-bound: enabling XMP should give roughly +10–15%.
 
 - GPT-OSS at 128K uses ~15.3 GB VRAM; a GPU-heavy app (game, big browser tabs) started while it's loaded may hit VRAM limits.
   Run `ai unload` first. If you never need >64K, set `--ctx-size 65536 --ubatch-size 2048` for ~12% faster prompt processing.
