@@ -114,6 +114,7 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
 | `~/.secrets/strom-ch-user`, `strom-ch-password` | VSE-Mitglieder-Login für strom.ch, genutzt von `~/src/strom-sync` (monatlicher Download-Center-Spiegel nach `~/Documents/strom`) |
 | `~/.secrets/homeca/ca.key`, `ca.srl` | Root-CA-Schlüssel + Seriennummer (`homeca`-Tool). Anleitung inkl. Erneuerung: `~/.local/share/homeca/RENEWAL.md` (verschlüsselt); Erinnerung per `homeca-check.timer` |
 | `~/.ssh/id_ed25519`, `known_hosts` | SSH-Key (auf allen Rechnern derselbe) |
+| `~/.ssh/authorized_keys` | enthält den gemeinsamen Public Key → alle chezmoi-Rechner kommen per SSH aufeinander. Server-Seite (nicht in chezmoi, pro Rechner einmal): `sudo systemctl enable --now sshd`, `sudo ufw allow from 192.168.10.0/24 to any port 22 proto tcp comment 'SSH LAN'`, `/etc/ssh/sshd_config.d/50-hardening.conf` mit `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no` |
 | `~/.config/git/config` | Git-Identität (E-Mail) |
 | `~/.config/omarchy/homeassistant/*` | HA-Panel: URL + Token, Dashboard |
 | `~/.local/bin/buds-toggle`, `send-to-omarchy-dev` | enthalten MAC bzw. LAN-IP |
