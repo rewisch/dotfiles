@@ -99,6 +99,12 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
   landen sie mit 755 auf der Platte.
 - Kontrolle vor dem Push: jede `.age`-Datei beginnt mit `age-encryption.org/v1`
   oder `-----BEGIN AGE ENCRYPTED FILE-----`.
+- Der age-Schlüssel ist post-quantum (ML-KEM-768 + X25519, Empfänger `age1pq1…`,
+  seit 2026-12-13). Das eingebaute age von chezmoi kann damit nur entschlüsseln,
+  nicht verschlüsseln: `chezmoi add --encrypt` braucht das Paket `age` ≥ 1.3
+  (steht in `packages/common.txt`). Neuer Schlüssel: alle `.age`-Dateien neu
+  verschlüsseln, `recipient` in `.chezmoi.toml.tmpl` ändern, `key.txt.age` mit
+  `age -p -a` neu erzeugen.
 - Keys nie im Chat oder in der Shell-History eingeben, sondern so in die Datei schreiben:
   `read -rsp "Key: " k && printf '%s' "$k" > ~/.secrets/<name> && chmod 600 ~/.secrets/<name> && unset k`
 
