@@ -41,7 +41,6 @@ Nur anschauen, nichts anwenden: `chezmoi init <url>`, dann `chezmoi status` /
 | `before_decrypt-private-key` | age-Schlüssel entschlüsseln (Passphrase) |
 | `before_install-packages` | fehlende Pakete aus `packages/*.txt` per `yay --needed` |
 | *(Dateien)* | Configs, Skripte, Plugins, Hooks, Secrets |
-| `after_import-gpg` | GPG-Keys + Ownertrust |
 | `after_enable-homeca-check`, `after_install-homeca-root` | Zertifikats-Erinnerung, eigene Root-CA in Browser + System |
 | `after_install-system` | `/etc`-Teil, siehe unten (sudo) |
 | `after_omarchy-clones` | `omarchy plugin clone` → `omarchy-clone-sync init` → `clones/*.patch` anwenden |
@@ -127,7 +126,6 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
 | `system/net/90-lan-home-dns.conf.age` | Router als DNS für `home.arpa` |
 | `system/print/brother.conf.age` | Drucker/Scanner (Queue-Name, Hostname); eingerichtet von `run_onchange_after_install-system` (CUPS IPP Everywhere, Duplex, sane-airscan) |
 | `~/.audible/*` | audible-cli Profile `reto` und `livia` |
-| `tmp-gpg-export/` | GPG-Keys + Ownertrust, nur für das Import-Skript |
 | `~/.claude/CLAUDE.md` | globale Anweisungen für Claude Code (nicht geheim, aber persönlich) |
 
 `ANTHROPIC_API_KEY` nie global exportieren: Claude Code würde sonst über den
