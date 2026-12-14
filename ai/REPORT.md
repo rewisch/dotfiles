@@ -9,7 +9,7 @@ Qwen3-Coder-Next-abliterated runs with its full native 256K context; GPT-OSS 20B
 |---|---|
 | OS | Omarchy (Arch), kernel 7.3.6-17-omarchy |
 | CPU | Intel i9-14900KF, 8 P-cores (CPUs 0-15 w/ HT) + 16 E-cores (16-31), AVX2/AVX-VNNI, no AVX-512 |
-| RAM | 2 × 32 GB Corsair DDR5 (CMK5X32G2B56Z40A2, rated 5600 CL40), **running at 4800 MT/s — XMP off**; 62 GiB usable; swap 62.6 GiB file + 8 GiB zram, swappiness 1 |
+| RAM | 2 × 32 GB Corsair DDR5 (CMK5X32G2B56Z40A2, rated 5600 CL40), **XMP enabled 2026-12-14: running at 5600 MT/s** (was 4800); 62 GiB usable; swap 62.6 GiB file + 8 GiB zram, swappiness 1 |
 | GPU | RTX 5080 16 GB (sm_120 Blackwell), driver 620.85.02, CUDA 13.5 UMD, PCIe gen5 x16 |
 | Disk | 1.9 TB NVMe (LUKS), 1.7 TB free |
 
@@ -105,7 +105,7 @@ End-to-end through the API (server timings):
 
 Raw data: `~/ai/bench/`.
 
-## Qwen3-Coder-Next abliterated — benchmarks (measured, RAM at 4800 MT/s)
+## Qwen3-Coder-Next abliterated — benchmarks (measured at 4800 MT/s, XMP re-test below)
 
 Final config: all layers on GPU except the **expert FFNs of 43 of 48 layers, which stay in system RAM** (`--n-cpu-moe 43`),
 Flash Attention, **q8_0 KV cache, ctx 262144 (native max)**, batch/ubatch 4096, **8 threads pinned one per P-core**
@@ -159,6 +159,15 @@ Some API runs overlapped with a Zoom call (CPU load), so short-prompt tg ranged 
 The abliterated model showed no tool-calling or coding weakness in these tests. It **does not refuse** requests:
 OpenCode's approval prompts are the guardrail.
 
+### After enabling XMP (5600 MT/s), same llama-bench (4K prompt / 128 generated, pinned threads)
+
+| Config | 4800 MT/s pp / tg | 5600 MT/s pp / tg |
+|---|---|---|
+| ncmoe 38 | 1701 / 59.3 | 1784 / **64.0** (+8 %) |
+| ncmoe 42 (≈ 256K setup) | 1591 / 54.7 | 1687 / **60.1** (+10 %) |
+
+All other Qwen numbers above were measured at 4800 MT/s; expect roughly +8–10 % generation now.
+
 ## Coding-agent configuration
 
 **OpenCode** (autonomous agent, `ai code`): only provider `local` (policy denies all others), default model `local/qwen3-coder-next`
@@ -192,8 +201,6 @@ Needs internet: downloading models/updates, `uv tool upgrade`, `pacman -Syu`, we
 
 ## Known limitations
 
-- RAM runs at 4800 MT/s instead of its rated 5600 (XMP disabled in BIOS). Irrelevant for GPT-OSS (all in VRAM), but Qwen's
-  expert weights live in RAM and its generation speed is bandwidth-bound: enabling XMP should give roughly +10–15%.
 
 - Both models use 14.2–14.8 GB VRAM. A GPU-heavy app (game, video calls, many browser tabs) can still push llama-server into
   CUDA out-of-memory (it then crashes with SIGABRT and reloads on the next request). Run `ai unload` before gaming.
@@ -215,7 +222,6 @@ Needs internet: downloading models/updates, `uv tool upgrade`, `pacman -Syu`, we
 
 ## Possible next steps (not done)
 
-- Enable XMP in the BIOS (RAM 4800 → 5600 MT/s) and re-run `ai bench sweep-qwen`: expect roughly +10–15% Qwen generation.
 - Optional extra models: a small FIM model for editor autocomplete, a vision model. Not installed.
 - `OPENCODE_DISABLE_CLAUDE_CODE=1` would stop OpenCode from loading `~/.claude/CLAUDE.md` into the local models' prompt.
 
