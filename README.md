@@ -125,6 +125,7 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
 | `~/.config/omarchy/homeassistant/*` | HA-Panel: URL + Token, Dashboard |
 | `~/.local/bin/buds-toggle`, `send-to-omarchy-dev` | enthalten MAC bzw. LAN-IP |
 | `system/net/90-lan-home-dns.conf.age` | Router als DNS für `home.arpa` |
+| `system/print/brother.conf.age` | Drucker/Scanner (Queue-Name, Hostname); eingerichtet von `run_onchange_after_install-system` (CUPS IPP Everywhere, Duplex, sane-airscan) |
 | `~/.audible/*` | audible-cli Profile `reto` und `livia` |
 | `tmp-gpg-export/` | GPG-Keys + Ownertrust, nur für das Import-Skript |
 | `~/.claude/CLAUDE.md` | globale Anweisungen für Claude Code (nicht geheim, aber persönlich) |

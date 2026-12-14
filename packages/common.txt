@@ -13,6 +13,10 @@ imagemagick
 age
 chezmoi
 
+# Scanning (eSCL network scanners; printing via Omarchy's cups)
+sane-airscan
+simple-scan
+
 # Desktop apps
 1password
 1password-cli

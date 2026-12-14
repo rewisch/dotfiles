@@ -1,7 +1,7 @@
 #!/bin/bash
 # System-level setup outside $HOME (asks for sudo). Idempotent: only files that
 # differ are installed. Re-runs when anything in system/ changes.
-{{- range $f := list "net/vpn-lan-bypass" "net/vpn-lan-bypass.service" "net/90-vpn-lan-dns" "net/90-lan-home-dns.conf.age" "net/fstab-nas.age" "hw/50-qmk.rules" "hw/hid_apple.conf" "tuxedo/blacklist-clevo-xsm-wmi.conf" }}
+{{- range $f := list "net/vpn-lan-bypass" "net/vpn-lan-bypass.service" "net/90-vpn-lan-dns" "net/90-lan-home-dns.conf.age" "net/fstab-nas.age" "hw/50-qmk.rules" "hw/hid_apple.conf" "tuxedo/blacklist-clevo-xsm-wmi.conf" "print/brother.conf.age" }}
 # {{ $f }} {{ include (printf "system/%s" $f) | sha256sum }}
 {{- end }}
 # tuxedo={{ .tuxedo }} npu={{ .npu }}
@@ -105,6 +105,28 @@ install_text 644 /etc/systemd/user.conf.d/90-npu-memlock.conf <<'EOF' && echo "s
 DefaultLimitMEMLOCK=32G
 EOF
 {{- end }}
+
+# --- Network printer + scanner: IPP Everywhere queue and sane-airscan eSCL entry,
+# both set by hand because mDNS does not cross VLANs. Host/name in print/brother.conf.age.
+source <(chezmoi decrypt "$src/print/brother.conf.age")
+if ! lpstat -v "$PRN_NAME" >/dev/null 2>&1; then
+  echo "system: adding printer $PRN_NAME"
+  if sudo lpadmin -p "$PRN_NAME" -E -v "ipp://$PRN_HOST/ipp/print" -m everywhere \
+    -L "$PRN_HOST" -D "$PRN_DESC" -o PageSize=A4 -o Duplex=DuplexNoTumble; then
+    sudo lpadmin -d "$PRN_NAME"
+  else
+    echo "system: printer not reachable, run this script again on the home network" >&2
+  fi
+fi
+if lpstat -v "$PRN_NAME" >/dev/null 2>&1 &&
+  ! lpoptions -p "$PRN_NAME" -l | grep -q '^Duplex.*\*DuplexNoTumble'; then
+  sudo lpadmin -p "$PRN_NAME" -o Duplex=DuplexNoTumble
+fi
+scan_line="\"$PRN_DESC\" = http://$PRN_HOST/eSCL, eSCL"
+if [[ -f /etc/sane.d/airscan.conf ]] && ! grep -qF "$scan_line" /etc/sane.d/airscan.conf; then
+  echo "system: adding scanner to /etc/sane.d/airscan.conf"
+  sudo sed -i "/^\[devices\]/a $scan_line" /etc/sane.d/airscan.conf
+fi
 
 # --- Services from the package list ---
 enable_unit tailscaled.service
