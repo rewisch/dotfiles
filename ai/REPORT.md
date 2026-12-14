@@ -1,7 +1,7 @@
 # Local offline AI workstation — installation report
 
-Status 2026-12-13 (day 1): **GPT-OSS 20B stack complete, benchmarked and verified offline.**
-**Pending (day 2): Qwen3-Coder-Next-abliterated download (48.6 GB) + its offload/context benchmarks.**
+Status 2026-12-14 (day 2): **both models installed, tuned, benchmarked and verified offline.**
+Qwen3-Coder-Next-abliterated runs with its full native 256K context; GPT-OSS 20B with 96K.
 
 ## System (detected)
 
@@ -31,11 +31,11 @@ Not installed (deliberately): Ollama, LM Studio — would duplicate llama.cpp wi
 | Model | Quant | File | Size | SHA256 |
 |---|---|---|---|---|
 | GPT-OSS 20B (ggml-org/gpt-oss-20b-GGUF) | native MXFP4 | `~/ai/models/gpt-oss-20b-MXFP4.gguf` | 12.11 GB | verified `27cd6c43…35901` |
-| Qwen3-Coder-Next abliterated (bartowski/huihui-ai_…-GGUF) | Q4_K_M | `~/ai/models/Qwen3-Coder-Next-abliterated-Q4_K_M.gguf` | 48.56 GB | **not downloaded yet** (expected `8e2dc7bb…`) |
+| Qwen3-Coder-Next abliterated (bartowski/huihui-ai_…-GGUF) | Q4_K_M | `~/ai/models/Qwen3-Coder-Next-abliterated-Q4_K_M.gguf` | 48.56 GB | verified `8e2dc7bb…` (from the HF API) |
 
 GPT-OSS is the same native MXFP4 weights as `ollama.com/library/gpt-oss:20b`, packaged by the llama.cpp team.
 
-Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB llama.cpp + 0.5 GB Aider ≈ **18 GB** (≈ 67 GB after Qwen).
+Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB llama.cpp + 0.5 GB Aider + 48.6 GB Qwen ≈ **67 GB**.
 
 ## Endpoints (all bound to 127.0.0.1 only)
 
@@ -46,14 +46,14 @@ Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB ll
 | `http://127.0.0.1:3000` | Open WebUI (single-user, no login) |
 | `127.0.0.1:49374` | OpenCode's background service (its own) |
 
-Model IDs: `gpt-oss-20b` (also `gpt-oss-20b:low` / `:high` reasoning effort), `qwen3-coder-next` (128K), `qwen3-coder-next-256k`.
+Model IDs: `gpt-oss-20b` (also `gpt-oss-20b:low` / `:high` reasoning effort), `qwen3-coder-next` (256K, default), `qwen3-coder-next-64k` (64K, slightly faster).
 Only one model is loaded at a time; requesting another swaps automatically. Idle models unload after 30 min.
 
 ## Launch commands (`ai`)
 
 ```
 ai start            API server (models load on first request)
-ai chat             load GPT-OSS 20B now          ai coder / ai coder-256k   load Qwen (after download)
+ai chat             load GPT-OSS 20B now          ai coder / ai coder-64k    load Qwen 256K / 64K
 ai switch <model>   swap model                    ai unload                  free VRAM, keep API
 ai webui            Open WebUI + open browser     ai code [dir]              OpenCode agent
 ai aider [files]    Aider on the coder model      ai stop                    stop everything
@@ -66,7 +66,9 @@ To start at login: `systemctl --user enable ai-api ai-webui`.
 
 ## GPT-OSS 20B — benchmarks (measured)
 
-Final config: all layers on GPU, Flash Attention, **f16 KV cache, ctx 131072 (native max), ubatch 512, batch 2048, 8 threads**.
+Final config: all layers on GPU, Flash Attention, **f16 KV cache, ctx 98304 (96K), ubatch 512, batch 2048, 8 threads**.
+(Day 1 used the native max 131072 at 15.3 GB VRAM. On day 2 it crashed with CUDA out-of-memory while Zoom/Chrome held extra
+GPU memory, so the context was lowered to 96K: 14.7 GB, ~1.6 GB headroom. The 128K numbers below are from day 1.)
 
 llama-bench sweep (pp = prompt processing, tg = generation, tok/s):
 
@@ -85,8 +87,8 @@ End-to-end through the API (server timings):
 
 | Metric | Result |
 |---|---|
-| Load time (cold, 128K ctx) | **2.3 s** |
-| VRAM (128K ctx loaded) | 15.3 / 16.3 GB (≈1 GB headroom for desktop) |
+| Load time (cold) | **2.3 s** |
+| VRAM | 14.7–14.8 / 16.3 GB at 96K (15.3 GB at 128K had too little headroom) |
 | System RAM | llama-server RSS 1.1–1.4 GB, 0 swap |
 | TTFT, short prompt | 0.10 s |
 | ~1K prompt | pp 10.9K tok/s, tg 236 tok/s |
@@ -103,17 +105,71 @@ End-to-end through the API (server timings):
 
 Raw data: `~/ai/bench/`.
 
+## Qwen3-Coder-Next abliterated — benchmarks (measured, RAM at 4800 MT/s)
+
+Final config: all layers on GPU except the **expert FFNs of 43 of 48 layers, which stay in system RAM** (`--n-cpu-moe 43`),
+Flash Attention, **q8_0 KV cache, ctx 262144 (native max)**, batch/ubatch 4096, **8 threads pinned one per P-core**
+(`--cpu-mask 0x5555 --cpu-strict 1`). The 64K variant uses `--n-cpu-moe 39`.
+
+llama-bench sweep at short context (4K prompt / 128 generated):
+
+| Config | pp t/s | tg t/s |
+|---|---|---|
+| all experts in RAM (ncmoe 48) | 1519 | 47.5 |
+| ncmoe 40, ub 4096 | 1668 | 53.6 |
+| **ncmoe 38, ub 4096** (most that fits) | 1720 | 57.2 |
+| ncmoe 36, ub 2048 / 36, ub 1024 | 1088 / 645 | 58.8 / 58.8 |
+| ncmoe 38, 8 threads pinned to P-cores | 1701 | **59.3** |
+| ncmoe 42, pinned (256K setup) | 1591 | 54.7 |
+
+Threads (ncmoe 38): 6 → 53.9, **8 → 56.8**, 12 → 50.1, 16 → 50.3, 24 → 48.6 tg t/s. More threads hurt: the E-cores hold the P-cores back.
+A large ubatch matters more than squeezing one or two more expert layers onto the GPU.
+
+Context depth (lowest ncmoe that fit, pinned threads):
+
+| Depth | ncmoe | pp t/s | tg t/s |
+|---|---|---|---|
+| 32K | 38 | 1566 | 53.8 |
+| 64K | 39 | 1438 | 47.4 |
+| 128K | 39 | 1229 | 35.2 |
+| 256K | 42 | 737 | 32.6 |
+
+The hybrid architecture (only 12 of 48 layers keep a KV cache) makes long context cheap: going 128K → 256K costs 3 expert
+layers and only 35 → 33 tok/s. The server uses one layer more than the minimum (43 / 39): at the bare minimum it crashed
+with CUDA out-of-memory when other apps (Zoom) took GPU memory.
+
+End-to-end through the API (256K config):
+
+| Metric | Result |
+|---|---|
+| Load time (model in page cache) | **2.3 s** (first load from disk after boot: ~30–60 s for 45 GiB) |
+| VRAM | 14.5–14.7 / 16.3 GB (64K variant: 14.2 GB) |
+| System RAM | llama-server RSS 40–42 GiB (mmap'd experts), ~52 GiB still available, swap ≈ 0 |
+| ~900-token prompt | tg 47–54 tok/s, TTFT ≈ 2.3 s |
+| ~15K prompt | pp 1245–1290 tok/s, tg 46–52 tok/s, TTFT 12 s |
+| ~34K prompt | pp 1350 tok/s, tg 47 tok/s, TTFT 25 s |
+| ~64K prompt | pp 1300 tok/s, tg 42 tok/s, TTFT 49 s |
+| 128K / 256K | from llama-bench above (pp 1229 / 737, tg 35 / 33); a cold 256K prompt takes ~5 min |
+| Tool calling | **20/20** correct (5 cases × 4 rounds, temp 0.7) |
+| Coding accuracy | **6/6** unit-tested tasks pass |
+| Extended session (8 turns, 31K ctx) | prompt cache reused; TTFT ≈ 3 s every turn, tg 47 → 44 tok/s |
+| OpenCode / Aider (fix bug, offline) | pass / pass |
+
+Some API runs overlapped with a Zoom call (CPU load), so short-prompt tg ranged 47–54 tok/s.
+The abliterated model showed no tool-calling or coding weakness in these tests. It **does not refuse** requests:
+OpenCode's approval prompts are the guardrail.
+
 ## Coding-agent configuration
 
 **OpenCode** (autonomous agent, `ai code`): only provider `local` (policy denies all others), default model `local/qwen3-coder-next`
-(use `-m local/gpt-oss-20b` or `/models` until Qwen is downloaded). Permissions: **file edits ask**, **shell commands ask**
+(switch with `-m local/gpt-oss-20b` or `/models`). Permissions: **file edits ask**, **shell commands ask**
 (git status/diff/log and ls allowed), `git push`, `rm -rf`, `sudo` **denied**, access outside the project directory **asks**,
 web fetch / web search **denied**, session sharing, remote pairing and auto-update disabled.
 Adjust directories in `permissions` (e.g. `{ "action": "external_directory", "resource": "~/src/*", "effect": "allow" }`).
 
 **Aider** (terminal pair-programming, `ai aider`): local API, diff edit format, repo map 4096 tokens, auto-commits **off**,
 asks before shell commands, analytics/update checks off, litellm cost map local (`LITELLM_LOCAL_MODEL_COST_MAP`).
-Use `--model openai/gpt-oss-20b` until Qwen is there.
+Use `--model openai/gpt-oss-20b` for the fast model.
 
 VS Code (Cline/Roo Code) not configured: OpenCode + Aider cover the agent and terminal workflows. Either extension can be
 pointed at `http://127.0.0.1:8080/v1` (provider "OpenAI Compatible", any key) if wanted.
@@ -121,8 +177,9 @@ pointed at `http://127.0.0.1:8080/v1` (provider "OpenAI Compatible", any key) if
 ## Offline / privacy verification
 
 `ai offline-test` runs llama-swap, the model, Open WebUI, Aider and OpenCode inside `unshare -rn` (loopback only, no internet):
-**all 10 checks passed** — no internet, inference, streaming (99 SSE chunks), tool calling, Open WebUI up, embedding model from
-local cache, WebUI lists local models, Aider edited code, OpenCode edited code.
+**all checks passed for both models (day 2)**: no internet, inference, streaming, tool calling, Open WebUI up, embedding model
+from local cache, WebUI lists local models, Aider edited code, OpenCode edited code. `ai offline-test qwen3-coder-next` / `gpt-oss-20b`.
+After the test it kills its own processes that are still in the test namespace, and it does not restart the services (`ai start`).
 
 - All listening sockets are 127.0.0.1. No firewall or system changes made.
 - Open WebUI: `OFFLINE_MODE`, `HF_HUB_OFFLINE`, telemetry/Scarf/version check/community sharing/web search/Ollama all off.
@@ -138,9 +195,11 @@ Needs internet: downloading models/updates, `uv tool upgrade`, `pacman -Syu`, we
 - RAM runs at 4800 MT/s instead of its rated 5600 (XMP disabled in BIOS). Irrelevant for GPT-OSS (all in VRAM), but Qwen's
   expert weights live in RAM and its generation speed is bandwidth-bound: enabling XMP should give roughly +10–15%.
 
-- GPT-OSS at 128K uses ~15.3 GB VRAM; a GPU-heavy app (game, big browser tabs) started while it's loaded may hit VRAM limits.
-  Run `ai unload` first. If you never need >64K, set `--ctx-size 65536 --ubatch-size 2048` for ~12% faster prompt processing.
-- The Qwen model IDs exist in the API but fail to load until the model file is downloaded.
+- Both models use 14.2–14.8 GB VRAM. A GPU-heavy app (game, video calls, many browser tabs) can still push llama-server into
+  CUDA out-of-memory (it then crashes with SIGABRT and reloads on the next request). Run `ai unload` before gaming.
+- The API serves one request at a time (`--parallel 1`): a long prompt or benchmark blocks other chats until it finishes.
+- Qwen at 256K: a full cold 256K prompt takes ~5 min to process; agents fill context gradually and reuse the cache.
+- After a reboot the first Qwen load reads 45 GiB from disk; later loads take seconds while it stays in the page cache.
 - Open WebUI's embeddings run on CPU (by design); embedding very large document sets takes a while.
 
 ## Troubleshooting
@@ -148,19 +207,16 @@ Needs internet: downloading models/updates, `uv tool upgrade`, `pacman -Syu`, we
 | Symptom | Fix |
 |---|---|
 | "upstream command exited prematurely" | Another process holds VRAM: `ai status`, then `ai stop` and kill stray `llama-server`. `ai logs` for details. |
+| "Process crashed: llama-server" / CUDA error: out of memory | Another app took VRAM. `ai unload`, or raise `--n-cpu-moe` (Qwen) / lower `--ctx-size` (GPT-OSS) by one step. |
 | Model load fails with OOM | `ai unload`, close GPU-heavy apps; or lower `--ctx-size` / `--ubatch-size` in `~/ai/config/llama-swap.yaml` (auto-reloaded). |
 | Open WebUI shows no models | `ai start`; check `curl 127.0.0.1:8080/v1/models`. |
 | Slow responses | `ai status`: check swap usage (should be 0) and GPU util. |
 | OpenCode can't reach model | `opencode models` must list `local/...`; API must be running (`ai start`). |
 
-## Day 2 — Qwen3-Coder-Next (to do)
+## Possible next steps (not done)
 
-1. Download: `~/ai/scripts/download-models.sh` (resumable, verifies SHA256; `RATE=0` for uncapped).
-   ~48.6 GB: 1.5–2.5 h at the 5–9 MB/s observed tonight.
-2. `ai bench sweep-qwen` → pick `--n-cpu-moe` (expert layers kept in RAM) and threads; then 32K/64K/128K/256K context tests.
-3. Update `--n-cpu-moe` in `llama-swap.yaml` (currently a 40/42 placeholder), run `ai bench full qwen3-coder-next` and `ai offline-test qwen3-coder-next`.
+- Enable XMP in the BIOS (RAM 4800 → 5600 MT/s) and re-run `ai bench sweep-qwen`: expect roughly +10–15% Qwen generation.
+- Optional extra models: a small FIM model for editor autocomplete, a vision model. Not installed.
+- `OPENCODE_DISABLE_CLAUDE_CODE=1` would stop OpenCode from loading `~/.claude/CLAUDE.md` into the local models' prompt.
 
-Expected memory: Q4_K_M 45.2 GiB → ~8–9 GiB of experts on GPU, ~36 GiB in RAM (page cache), leaving ~15 GiB for the OS.
-Its hybrid attention (only 12 of 48 layers keep a KV cache) makes 256K context cheap: ~3 GiB at q8_0.
-
-Configs and scripts are tracked in chezmoi (`~/.local/share/chezmoi/ai/…`, commit 7593696).
+Configs and scripts are tracked in chezmoi (`~/.local/share/chezmoi/ai/…`).

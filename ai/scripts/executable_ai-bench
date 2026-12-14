@@ -4,6 +4,7 @@
 #   ai bench full  [model]      end-to-end API test incl. long prompts + extended session
 #   ai bench sweep-qwen         llama-bench sweep: n-cpu-moe / threads / KV type / depth for Qwen3-Coder-Next
 #   ai bench sweep-gptoss       llama-bench sweep: KV type / ubatch / depth for GPT-OSS 20B
+#   ai bench depth-qwen         context-depth sweep 32K..256K (scripts/ai-bench-qwen-depth.sh)
 # Results go to ~/ai/bench/.
 set -euo pipefail
 AI=$HOME/ai; L=$AI/bin/llama.cpp; M=$AI/models; OUT=$AI/bench
@@ -28,13 +29,14 @@ case ${1:-help} in
   sweep-qwen)
     need_free_gpu; f=$OUT/sweep-qwen-$ts.jsonl
     # 1) expert offload depth (how many layers' experts stay in RAM) at short context
-    for n in ${NCMOE:-34 36 38 40 44 48}; do
+    for n in ${NCMOE:-36 38 40 42 44 48}; do
       bench -m $QWEN -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -ncmoe $n -t 8 -ub 4096 -b 4096 -p 4096 -n 128 -r 2 | tee -a $f || echo "ncmoe=$n failed (OOM?)"
     done
     # 2) threads (P-cores = CPUs 0-15 on the 14900KF)
     for t in 6 8 12 16 24; do
-      bench -m $QWEN -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -ncmoe ${BEST_NCMOE:-40} -t $t -ub 4096 -b 4096 -p 4096 -n 128 -r 2 | tee -a $f
+      bench -m $QWEN -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -ncmoe ${BEST_NCMOE:-38} -t $t -ub 4096 -b 4096 -p 4096 -n 128 -r 2 | tee -a $f
     done ;;
+  depth-qwen) need_free_gpu; exec "$AI/scripts/ai-bench-qwen-depth.sh" ;;
   sweep-gptoss)
     need_free_gpu; f=$OUT/sweep-gptoss-$ts.jsonl
     for ctk in f16 q8_0; do for ub in 512 2048; do

@@ -9,7 +9,7 @@ AI=$HOME/ai
 MODEL=${1:-gpt-oss-20b}
 systemctl --user stop ai-webui.service ai-api.service 2>/dev/null || true
 sleep 2
-exec unshare -rn --kill-child bash -s "$AI" "$MODEL" <<'EOS'
+unshare -rn --kill-child bash -s "$AI" "$MODEL" <<'EOS'
 AI=$1; MODEL=$2; ok=0; fail=0
 pass() { echo "PASS  $*"; ok=$((ok+1)); }
 bad()  { echo "FAIL  $*"; fail=$((fail+1)); }
@@ -69,3 +69,17 @@ curl -s -m 30 -X POST 127.0.0.1:8080/api/models/unload >/dev/null 2>&1
 kill %1 %2 2>/dev/null; sleep 3; pkill -f "$AI/bin/llama.cpp/llama-server" 2>/dev/null; wait 2>/dev/null
 exit $fail
 EOS
+rc=$?
+# Background processes of the test re-parent to the user's systemd and survive --kill-child:
+# kill every llama-swap / llama-server / open-webui that lives in a different network namespace than us.
+me=$(readlink /proc/$$/ns/net)
+for pid in $(pgrep -f "$AI/bin/llama|open-webui serve"); do
+  ns=$(readlink /proc/$pid/ns/net 2>/dev/null) || continue
+  [[ $ns != "$me" ]] && kill "$pid" 2>/dev/null && echo "cleanup: stopped leftover test process $pid"
+done
+sleep 3
+for pid in $(pgrep -f "$AI/bin/llama|open-webui serve"); do
+  ns=$(readlink /proc/$pid/ns/net 2>/dev/null) || continue
+  [[ $ns != "$me" ]] && kill -9 "$pid" 2>/dev/null
+done
+exit $rc

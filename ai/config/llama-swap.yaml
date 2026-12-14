@@ -45,11 +45,11 @@ macros:
 models:
   "qwen3-coder-next":
     name: "Qwen3-Coder-Next abliterated 80B-A3B Q4_K_M (256K)"
-    description: "Advanced coding model, full native 262144 ctx, experts of 42/48 layers in RAM"
+    description: "Advanced coding model, full native 262144 ctx, experts of 43/48 layers in RAM"
     cmd: |
       ${llama} ${qwen_common}
       --ctx-size 262144
-      --n-cpu-moe 42
+      --n-cpu-moe 43
     capabilities: {tools: true, context: 262144, in: [text], out: [text]}
     ttl: 1800
 
@@ -59,17 +59,17 @@ models:
     cmd: |
       ${llama} ${qwen_common}
       --ctx-size 65536
-      --n-cpu-moe 38
+      --n-cpu-moe 39
     capabilities: {tools: true, context: 65536, in: [text], out: [text]}
     ttl: 1800
 
   "gpt-oss-20b":
     name: "GPT-OSS 20B MXFP4"
-    description: "Fast everyday model, fully in VRAM, full native 128K context"
+    description: "Fast everyday model, fully in VRAM, 96K context (128K left no VRAM headroom)"
     cmd: |
       ${llama} ${gptoss_common}
-      --ctx-size 131072
-    capabilities: {tools: true, context: 131072, in: [text], out: [text]}
+      --ctx-size 98304
+    capabilities: {tools: true, context: 98304, in: [text], out: [text]}
     ttl: 1800
     filters:
       # reasoning effort selectable by model id: gpt-oss-20b (medium), gpt-oss-20b:low, gpt-oss-20b:high
