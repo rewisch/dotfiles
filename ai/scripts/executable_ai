@@ -39,7 +39,7 @@ usage: ai <command>
   unload                unload all models (API keeps running)
   models                list model IDs served by the API
   webui                 start Open WebUI on $WEBUI (and the API) and open it
-  code [dir]            start OpenCode agent in [dir] (default: current dir)
+  code [dir] [opts]     OpenCode agent in [dir]; opts go to opencode: -c resume last, --auto auto-approve
   aider [args]          start Aider (terminal pair-programming) on the local coder model
   stop                  stop everything (models, API, Open WebUI)
   status | health       processes, loaded model, VRAM / RAM / swap / temps
@@ -65,7 +65,9 @@ case $cmd in
   code|opencode)
     command -v opencode >/dev/null || die "opencode not installed (sudo pacman -S opencode)"
     export OPENCODE_DISABLE_FREE_MODELS=1
-    start_api; cd "${1:-.}"; exec opencode;;
+    start_api
+    if [[ $# -gt 0 && -d $1 ]]; then cd "$1"; shift; fi   # optional project dir, rest goes to opencode
+    exec opencode "$@";;   # e.g. ai code -c (resume), ai code --auto (auto-approve)
   aider)
     start_api
     export LITELLM_LOCAL_MODEL_COST_MAP=True AIDER_ANALYTICS=false
