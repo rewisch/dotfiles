@@ -15,7 +15,7 @@ set -euo pipefail
 DIR="${HOMECA_DIR:-$HOME/.secrets/homeca}"
 CA_KEY="$DIR/ca.key"
 CA_CRT="$DIR/ca.crt"
-CA_NAME="Homeworld Root CA"
+CA_NAME="${HOMECA_NAME:-Homeworld Root CA}"
 CA_DAYS=7305        # 20 years
 LEAF_DAYS=825       # max that Apple/Android accept for TLS server certs
 
