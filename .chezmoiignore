@@ -37,3 +37,13 @@ snippets/
 # xrt hold (NPU driver plugin) check after Omarchy updates
 .config/omarchy/hooks/post-update.d/xrt-hold-check
 {{- end }}
+
+{{- if ne .chezmoi.hostname "bigboy" }}
+# bigboy only: local offline AI stack (llama-swap, Open WebUI, Aider, OpenCode config)
+ai
+ai/**
+.local/bin/ai
+.config/systemd/user/ai-api.service
+.config/systemd/user/ai-webui.service
+.config/opencode/opencode.json
+{{- end }}
