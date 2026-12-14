@@ -153,5 +153,10 @@
       "resource": "*",
       "effect": "deny"
     }
-  ]
+  ],
+  "compaction": {
+    "auto": true,
+    "background": false,
+    "reserved": "25%"
+  }
 }
