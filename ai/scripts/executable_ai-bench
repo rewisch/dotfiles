@@ -22,8 +22,8 @@ bench() { "$L/llama-bench" -o jsonl "$@"; }
 case ${1:-help} in
   quick) "$AI/scripts/ai-bench-api.py" "${2:-gpt-oss-20b}" --ctx-sizes 1000,8000 --tool-rounds 2 --skip session ;;
   full)  m=${2:-qwen3-coder-next}
-         sizes=1000,16000,60000; [[ $m == *256k ]] && sizes=1000,16000,60000,120000,240000
-         [[ $m == qwen3-coder-next ]] && sizes=1000,16000,60000,120000
+         sizes=1000,16000,60000; [[ $m == *64k ]] && sizes=1000,16000,60000
+         [[ $m == qwen3-coder-next ]] && sizes=1000,16000,32000,64000,128000,250000
          "$AI/scripts/ai-bench-api.py" "$m" --ctx-sizes $sizes ;;
   sweep-qwen)
     need_free_gpu; f=$OUT/sweep-qwen-$ts.jsonl

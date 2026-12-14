@@ -25,7 +25,7 @@ macros:
     --n-gpu-layers 99
     --flash-attn on
     --cache-type-k q8_0 --cache-type-v q8_0
-    --threads 8 --threads-batch 16
+    --threads 8 --threads-batch 8 --cpu-mask 0x5555 --cpu-strict 1
     --batch-size 4096 --ubatch-size 4096
     --parallel 1 --jinja
     --temp 1.0 --top-p 0.95 --top-k 40 --min-p 0.01 --repeat-penalty 1.0
@@ -44,23 +44,23 @@ macros:
 
 models:
   "qwen3-coder-next":
-    name: "Qwen3-Coder-Next abliterated 80B-A3B Q4_K_M (128K)"
-    description: "Advanced coding model, 131072 ctx, MoE experts partly in RAM"
-    cmd: |
-      ${llama} ${qwen_common}
-      --ctx-size 131072
-      --n-cpu-moe 40
-    capabilities: {tools: true, context: 131072, in: [text], out: [text]}
-    ttl: 1800
-
-  "qwen3-coder-next-256k":
     name: "Qwen3-Coder-Next abliterated 80B-A3B Q4_K_M (256K)"
-    description: "Same model with the full native 262144 context"
+    description: "Advanced coding model, full native 262144 ctx, experts of 42/48 layers in RAM"
     cmd: |
       ${llama} ${qwen_common}
       --ctx-size 262144
       --n-cpu-moe 42
     capabilities: {tools: true, context: 262144, in: [text], out: [text]}
+    ttl: 1800
+
+  "qwen3-coder-next-64k":
+    name: "Qwen3-Coder-Next abliterated 80B-A3B Q4_K_M (64K, faster)"
+    description: "Same model, 65536 ctx, more experts on GPU: ~8% faster generation"
+    cmd: |
+      ${llama} ${qwen_common}
+      --ctx-size 65536
+      --n-cpu-moe 38
+    capabilities: {tools: true, context: 65536, in: [text], out: [text]}
     ttl: 1800
 
   "gpt-oss-20b":
