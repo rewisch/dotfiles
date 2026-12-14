@@ -13,7 +13,7 @@
 notify() { omarchy-notification-send -g 󰍛 "$1" "$2" >/dev/null 2>&1 || echo "$1: $2"; }
 
 broken_plugin="1:2.21.75-2"
-plugin_repo=$(pacman -Si xrt-plugin-amdxdna 2>/dev/null | awk -F': *' '/^Version/{print $2; exit}')
+plugin_repo=$(pacman -Si xrt-plugin-amdxdna 2>/dev/null | awk '/^Version/{print $3; exit}')
 
 if ! grep -Eq '^\s*IgnorePkg\s*=.*\bxrt\b' /etc/pacman.conf; then
   if ldd -r /usr/lib/libxrt_driver_xdna.so.2 2>&1 | grep -q 'undefined symbol'; then
