@@ -1,7 +1,16 @@
 #!/bin/sh
+# Decrypt the chezmoi age identity (passphrase prompt). Also replaces a leftover
+# pre-PQ X25519 key: since 2026-12-13 everything is encrypted to the ML-KEM hybrid key,
+# so an old key.txt fails with "no identity matched any of the recipients".
+KEY="${HOME}/.config/chezmoi/key.txt"
 
-if [ ! -f "${HOME}/.config/chezmoi/key.txt" ]; then
+if [ -f "$KEY" ] && ! grep -q '^AGE-SECRET-KEY-PQ-' "$KEY"; then
+    echo "chezmoi: key.txt is the old X25519 key, moving it to key-x25519.txt.bak"
+    mv "$KEY" "${HOME}/.config/chezmoi/key-x25519.txt.bak"
+fi
+
+if [ ! -f "$KEY" ]; then
     mkdir -p "${HOME}/.config/chezmoi"
-    chezmoi age decrypt --output "${HOME}/.config/chezmoi/key.txt" --passphrase "{{ .chezmoi.sourceDir }}/key.txt.age"
-    chmod 600 "${HOME}/.config/chezmoi/key.txt"
+    chezmoi age decrypt --output "$KEY" --passphrase "{{ .chezmoi.sourceDir }}/key.txt.age"
+    chmod 600 "$KEY"
 fi
