@@ -86,6 +86,8 @@ models:
     capabilities: {tools: true, context: 262144, in: [text, image], out: [text]}
     ttl: 1800
     filters:
+      # clients like OpenCode send reasoning_effort "medium", which Qwen4's template rejects: drop it, the model ID picks the level
+      stripParams: "reasoning_effort"
       setParamsByID:
         "${MODEL_ID}":
           chat_template_kwargs: {reasoning_effort: high}
