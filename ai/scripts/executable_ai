@@ -35,6 +35,7 @@ usage: ai <command>
   chat | fast           load gpt-oss-20b         (everyday model)
   coder | code-model    load qwen3-coder-next    (256K context coding model)
   coder-64k             load qwen3-coder-next-64k (64K ctx, ~8% faster)
+  qwen4 | vision         load qwen4-35b         (256K, reads images, normal safety)
   switch <model>        unload current model and load <model>
   unload                unload all models (API keeps running)
   models                list model IDs served by the API
@@ -55,6 +56,7 @@ case $cmd in
   chat|fast) load gpt-oss-20b;;
   coder|code-model) load qwen3-coder-next;;
   coder-64k) load qwen3-coder-next-64k;;
+  qwen4|vision) load qwen4-35b;;
   switch) [[ $# -ge 1 ]] || die "usage: ai switch <model>"; load "$1";;
   unload) api_up && curl -sf "$API/api/models/unload" -X POST >/dev/null; echo "all models unloaded";;
   models) start_api; curl -sf "$API/v1/models" | python3 -I -c 'import json,sys;[print(m["id"]) for m in json.load(sys.stdin)["data"]]';;

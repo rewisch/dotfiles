@@ -2,6 +2,7 @@
 
 Status 2026-12-14 (day 2): **both models installed, tuned, benchmarked and verified offline.**
 Qwen3-Coder-Next-abliterated runs with its full native 256K context; GPT-OSS 20B with 96K.
+2026-12-18: **Qwen4-35B-A3B added** (official, vision, 256K).
 
 ## System (detected)
 
@@ -32,10 +33,11 @@ Not installed (deliberately): Ollama, LM Studio — would duplicate llama.cpp wi
 |---|---|---|---|---|
 | GPT-OSS 20B (ggml-org/gpt-oss-20b-GGUF) | native MXFP4 | `~/ai/models/gpt-oss-20b-MXFP4.gguf` | 12.11 GB | verified `27cd6c43…35901` |
 | Qwen3-Coder-Next abliterated (bartowski/huihui-ai_…-GGUF) | Q4_K_M | `~/ai/models/Qwen3-Coder-Next-abliterated-Q4_K_M.gguf` | 48.56 GB | verified `8e2dc7bb…` (from the HF API) |
+| Qwen4-35B-A3B (official `Qwen/Qwen4-35B-A3B`, Apache-2.0, 2026-12-03; bartowski GGUF) | Q4_K_M + mmproj f16 | `~/ai/models/Qwen4-35B-A3B-Q4_K_M.gguf`, `mmproj-Qwen4-35B-A3B-f16.gguf` | 37.31 + 0.90 GB | verified `e460b427…` / `96366d80…` |
 
 GPT-OSS is the same native MXFP4 weights as `ollama.com/library/gpt-oss:20b`, packaged by the llama.cpp team.
 
-Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB llama.cpp + 0.5 GB Aider + 48.6 GB Qwen ≈ **67 GB**.
+Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB llama.cpp + 0.5 GB Aider + 48.6 GB Qwen3-Coder + 38.2 GB Qwen4 ≈ **105 GB**.
 
 ## Endpoints (all bound to 127.0.0.1 only)
 
@@ -46,7 +48,7 @@ Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB ll
 | `http://127.0.0.1:3000` | Open WebUI (single-user, no login) |
 | `127.0.0.1:49374` | OpenCode's background service (its own) |
 
-Model IDs: `gpt-oss-20b` (also `gpt-oss-20b:low` / `:high` reasoning effort), `qwen3-coder-next` (256K, default), `qwen3-coder-next-64k` (64K, slightly faster).
+Model IDs: `gpt-oss-20b` (also `gpt-oss-20b:low` / `:high` reasoning effort), `qwen3-coder-next` (256K, default), `qwen3-coder-next-64k` (64K, slightly faster), `qwen4-35b` (256K, vision; also `:xhigh` / `:low` / `:off` reasoning).
 Only one model is loaded at a time; requesting another swaps automatically. Idle models unload after 30 min.
 
 ## Launch commands (`ai`)
@@ -54,6 +56,7 @@ Only one model is loaded at a time; requesting another swaps automatically. Idle
 ```
 ai start            API server (models load on first request)
 ai chat             load GPT-OSS 20B now          ai coder / ai coder-64k    load Qwen 256K / 64K
+ai qwen4 (= ai vision)  load Qwen4-35B (images)
 ai switch <model>   swap model                    ai unload                  free VRAM, keep API
 ai webui            Open WebUI + open browser     ai code [dir]              OpenCode agent
 ai aider [files]    Aider on the coder model      ai stop                    stop everything
@@ -167,6 +170,39 @@ OpenCode's approval prompts are the guardrail.
 | ncmoe 42 (≈ 256K setup) | 1591 / 54.7 | 1687 / **60.1** (+10 %) |
 
 All other Qwen numbers above were measured at 4800 MT/s; expect roughly +8–10 % generation now.
+
+## Qwen4-35B-A3B — benchmarks (measured 2026-12-18, RAM 5600 MT/s)
+
+Architecture `qwen4exp`: 41 layers, 256 experts (8 active, ~3B active of 57B total), hybrid linear attention with full
+attention every 4th layer plus a sparse-attention indexer; native context 1,048,576. Default reasoning effort `high`.
+Final config: `--n-cpu-moe 34` (experts of 34/41 layers in RAM), q8_0 KV, ctx 262144, ub/b 4096, 8 pinned threads,
+`--mmproj` vision projector, sampling temp 1.0 / top-p 0.95 / top-k 20 (from the official generation_config).
+
+llama-bench (4K prompt / 128 gen): ncmoe 41 → 3300 / 66.1, 32 → 3670 / 74.6, 28 → 3924 / 79.4, **24 → 4157 / 84.4**
+(22 OOM); smaller ubatch: 21/ub 2048 → 3087 / 90.6, 19/ub 1024 → 2101 / 93.2.
+
+| Depth | ncmoe | pp t/s | tg t/s |
+|---|---|---|---|
+| 32K | 25 | 3969 | 78.3 |
+| 128K | 28 | 3432 | 73.4 |
+| 256K | 32 | 2858 | **65.7** (Qwen3-Coder: 32.6) |
+| 512K | 41 (all experts in RAM) | 2082 | 52.8 |
+| 1M | — | does not fit in 16 GB VRAM | |
+
+End-to-end through the API (256K config with vision projector):
+
+| Metric | Result |
+|---|---|
+| Load | 2.3 s (page cache), VRAM 13.4–13.6 GB, RSS 3.5 GB + page cache |
+| ~1K prompt | tg 68.6 tok/s, TTFT 1.2 s |
+| ~16K / ~47K prompt | pp 2730 / 2760 tok/s, tg 68.8 / 67.9, TTFT 5.7 / 17.1 s |
+| Vision | rendered receipt: invoice no., all items, prices, total check and a drawn shape correct (one letter swap), 5.4 s |
+| Tool calling | **20/20** |
+| Coding accuracy | **5/6** (topo_sort returned reversed order) |
+| Extended session (8 turns, 31K) | TTFT 1.5 s each turn, tg 67–70 tok/s |
+| Offline test | all checks pass (incl. Aider, OpenCode) |
+
+512K is possible (all experts in RAM, no vision headroom) but not configured.
 
 ## Coding-agent configuration
 

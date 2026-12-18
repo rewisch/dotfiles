@@ -17,4 +17,11 @@ dl https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXF
 QSHA=$(curl -s "https://huggingface.co/api/models/bartowski/huihui-ai_Qwen3-Coder-Next-abliterated-GGUF/tree/main" | python3 -I -c "import json,sys;print([f['lfs']['oid'] for f in json.load(sys.stdin) if f['path'].endswith('abliterated-Q4_K_M.gguf')][0])")
 dl https://huggingface.co/bartowski/huihui-ai_Qwen3-Coder-Next-abliterated-GGUF/resolve/main/huihui-ai_Qwen3-Coder-Next-abliterated-Q4_K_M.gguf \
    Qwen3-Coder-Next-abliterated-Q4_K_M.gguf "$QSHA"
+# Qwen4-35B-A3B (official Qwen/Qwen4-35B-A3B, Apache-2.0, multimodal) — bartowski GGUF + vision projector
+Q4API="https://huggingface.co/api/models/bartowski/Qwen4-35B-A3B-GGUF/tree/main"
+q4sha() { curl -s "$Q4API" | python3 -I -c "import json,sys;print([f['lfs']['oid'] for f in json.load(sys.stdin) if f['path']=='$1'][0])"; }
+dl https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3B-Q4_K_M.gguf \
+   Qwen4-35B-A3B-Q4_K_M.gguf "$(q4sha Qwen4-35B-A3B-Q4_K_M.gguf)"
+dl https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-Qwen4-35B-A3B-f16.gguf \
+   mmproj-Qwen4-35B-A3B-f16.gguf "$(q4sha mmproj-Qwen4-35B-A3B-f16.gguf)"
 echo "$(date +%T) ALL DONE"

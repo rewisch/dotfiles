@@ -30,6 +30,19 @@ macros:
     --parallel 1 --jinja
     --temp 1.0 --top-p 0.95 --top-k 40 --min-p 0.01 --repeat-penalty 1.0
 
+  # ---- Qwen4-35B-A3B (official, multimodal, hybrid + sparse attention, native 1M ctx) ----
+  qwen4_common: >-
+    --model ${models}/Qwen4-35B-A3B-Q4_K_M.gguf
+    --mmproj ${models}/mmproj-Qwen4-35B-A3B-f16.gguf
+    --alias qwen4-35b
+    --n-gpu-layers 99
+    --flash-attn on
+    --cache-type-k q8_0 --cache-type-v q8_0
+    --threads 8 --threads-batch 8 --cpu-mask 0x5555 --cpu-strict 1
+    --batch-size 4096 --ubatch-size 4096
+    --parallel 1 --jinja
+    --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0
+
   # ---- GPT-OSS 20B (native MXFP4) — fully in VRAM ----
   gptoss_common: >-
     --model ${models}/gpt-oss-20b-MXFP4.gguf
@@ -62,6 +75,26 @@ models:
       --n-cpu-moe 39
     capabilities: {tools: true, context: 65536, in: [text], out: [text]}
     ttl: 1800
+
+  "qwen4-35b":
+    name: "Qwen4-35B-A3B Q4_K_M (256K, vision)"
+    description: "Official Qwen4, text + images, 262144 ctx, experts of 34/41 layers in RAM. Reasoning: qwen4-35b (high), :xhigh, :low, :off"
+    cmd: |
+      ${llama} ${qwen4_common}
+      --ctx-size 262144
+      --n-cpu-moe 34
+    capabilities: {tools: true, context: 262144, in: [text, image], out: [text]}
+    ttl: 1800
+    filters:
+      setParamsByID:
+        "${MODEL_ID}":
+          chat_template_kwargs: {reasoning_effort: high}
+        "${MODEL_ID}:xhigh":
+          chat_template_kwargs: {reasoning_effort: xhigh}
+        "${MODEL_ID}:low":
+          chat_template_kwargs: {reasoning_effort: low}
+        "${MODEL_ID}:off":
+          chat_template_kwargs: {reasoning_effort: "off"}
 
   "gpt-oss-20b":
     name: "GPT-OSS 20B MXFP4"

@@ -14,5 +14,14 @@
     "output_cost_per_token": 0,
     "litellm_provider": "openai",
     "mode": "chat"
+  },
+  "openai/qwen4-35b": {
+    "max_input_tokens": 262144,
+    "max_output_tokens": 32768,
+    "input_cost_per_token": 0,
+    "output_cost_per_token": 0,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "supports_vision": true
   }
 }
