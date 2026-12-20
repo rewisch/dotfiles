@@ -122,6 +122,7 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
 | `~/.ssh/authorized_keys` | enthält den gemeinsamen Public Key → alle chezmoi-Rechner kommen per SSH aufeinander. Server-Seite (nicht in chezmoi, pro Rechner einmal): `sudo systemctl enable --now sshd`, `sudo ufw allow from 192.168.10.0/24 to any port 22 proto tcp comment 'SSH LAN'`, `/etc/ssh/sshd_config.d/50-hardening.conf` mit `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no` |
 | `~/.config/git/config` | Git-Identität (E-Mail) |
 | `~/.config/omarchy/homeassistant/*` | HA-Panel: URL + Token, Dashboard |
+| `~/.config/calibre/global.py.json` | Calibre-Einstellungen, v. a. `library_path` → `/mnt/nas/Cloud-Reto/60_Medien/Calibre-Bibliothek` (NAS-Mount braucht `nobrl`, siehe `system/net/fstab-nas.age`). Calibre überschreibt die Datei laufend: bei Bedarf `chezmoi re-add` |
 | `~/.local/bin/buds-toggle`, `send-to-omarchy-dev` | enthalten MAC bzw. LAN-IP |
 | `system/net/90-lan-home-dns.conf.age` | Router als DNS für `home.arpa` |
 | `system/print/brother.conf.age` | Drucker/Scanner (Queue-Name, Hostname); eingerichtet von `run_onchange_after_install-system` (CUPS IPP Everywhere, Duplex, sane-airscan) |
