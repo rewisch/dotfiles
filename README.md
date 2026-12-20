@@ -113,6 +113,7 @@ cd ~/.local/share/chezmoi && git add -A && git commit -m "..." && git push
 |---|---|
 | `~/.secrets/nas.smbcred` | SMB-Login für den NAS-Mount (fstab-Zeile: `system/net/fstab-nas.age`) |
 | `~/.secrets/anthropic-audible.key` | Claude-API-Key für `~/src/audible` (`ANTHROPIC_API_KEY_AUDIBLE`, in `.bashrc`) |
+| `~/.secrets/immich_db_password` | Postgres-Passwort von Immich auf dem NAS (`~/src/immich/nas/env-erzeugen.sh` → `.env`) |
 | `~/.secrets/kex-vnc` | VNC-Passwort für Kali NetHunter KeX auf dem Galaxy S10 (Viewer-Datei: `vncpasswd -f < ~/.secrets/kex-vnc > ~/.secrets/kex-vnc.passwd`) |
 | `~/.secrets/opnsense-api.key` | API-Key (`key=`/`secret=`) für den Firewall-API-User; deaktivieren in der Firewall-GUI unter Benutzer → API-Keys |
 | `~/.secrets/telegram-bot-token`, `telegram-chat-id` | Telegram-Bot (BotFather) + Chat-ID für Benachrichtigungen von `whendone` (`~/src/whendone`); Token in BotFather mit `/revoke` sperren |
