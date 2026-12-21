@@ -37,7 +37,7 @@ Not installed (deliberately): Ollama, LM Studio — would duplicate llama.cpp wi
 
 GPT-OSS is the same native MXFP4 weights as `ollama.com/library/gpt-oss:20b`, packaged by the llama.cpp team.
 
-Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB llama.cpp + 0.5 GB Aider + 48.6 GB Qwen3-Coder + 38.2 GB Qwen4 ≈ **105 GB**.
+Disk used now: ~12 GB models + 2.5 GB Open WebUI + 2.2 GB embeddings + 0.7 GB llama.cpp + 0.5 GB Aider + 48.6 GB Qwen3-Coder + 38.2 GB Qwen4 + 19.2 GB Muse Glimmer ≈ **124 GB**.
 
 ## Endpoints (all bound to 127.0.0.1 only)
 
@@ -203,6 +203,27 @@ End-to-end through the API (256K config with vision projector):
 | Offline test | all checks pass (incl. Aider, OpenCode) |
 
 512K is possible (all experts in RAM, no vision headroom) but not configured.
+
+## Muse Glimmer 1.5 30B — test (2026-12-21, RAM 5600 MT/s)
+
+Meta, released 2026-12-18, Apache-2.0, **dense** 29.8B (all weights used per token), official `meta-models/Muse-Glimmer-1.5-30B-GGUF`
+INT4-Q4_K (15.69 GB, verified) + mmproj (1.66 GB) + DFlash draft model (1.88 GB). Architecture `muse-glimmer`, 52 layers.
+
+- **Vision does not work yet**: llama.cpp b13171 rejects the projector ("unknown projector type: muse-glimmer-1.5"). Needs a newer llama.cpp.
+- Does not fit fully in 16 GB: weights alone ~14 GB on GPU + a large KV cache (mostly full-attention layers).
+- llama-bench (2K prompt / 128 gen, ub 512): ngl 40 → 15.9, 44 → 20.6, 46 → 23.9, 48 → 28.3, 49 → 31.2, 50 (ub 256) → 34.7 tok/s; 51 OOM.
+- Server, 32K ctx: ngl 47 → 25.6 tok/s; + DFlash draft on CPU (ngl 46) → 27.3 (61 % accepted); draft on GPU → OOM crash.
+  128K ctx needs ngl 42 → 17.9 tok/s.
+- Configured as `muse-glimmer-1.5`: 64K ctx, 43 layers on GPU, DFlash draft on CPU, text only, VRAM 14.9–15.0 GB.
+
+| Metric (API) | Result |
+|---|---|
+| ~1K / ~14K / ~31K prompt | tg 31.5 / 23.6 / 25.4 tok/s, pp 1080–1330 tok/s, TTFT 0.9 / 11 / 25 s |
+| Tool calling | **20/20** |
+| Coding | **5/6** (parse_duration: answer had no usable code block) |
+| Session (6 turns, 22K) | TTFT 3.3 s, tg 20–23 tok/s |
+
+Verdict: works, but on this GPU it is 2–3× slower than Qwen4-35B-A3B (68 tok/s, 256K, vision) because it is dense.
 
 ## Coding-agent configuration
 

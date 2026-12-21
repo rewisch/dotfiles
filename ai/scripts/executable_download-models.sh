@@ -24,4 +24,10 @@ dl https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3
    Qwen4-35B-A3B-Q4_K_M.gguf "$(q4sha Qwen4-35B-A3B-Q4_K_M.gguf)"
 dl https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-Qwen4-35B-A3B-f16.gguf \
    mmproj-Qwen4-35B-A3B-f16.gguf "$(q4sha mmproj-Qwen4-35B-A3B-f16.gguf)"
+# Muse Glimmer 1.5 30B (Meta, Apache-2.0, dense, multimodal) — official meta-models GGUF + vision projector + DFlash draft model
+MGAPI="https://huggingface.co/api/models/meta-models/Muse-Glimmer-1.5-30B-GGUF/tree/main"
+mgsha() { curl -s "$MGAPI" | python3 -I -c "import json,sys;print([f['lfs']['oid'] for f in json.load(sys.stdin) if f['path']=='$1'][0])"; }
+for f in Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf mmproj-Muse-Glimmer-1.5-30B-INT4.gguf dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf; do
+  dl https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/main/$f $f "$(mgsha $f)"
+done
 echo "$(date +%T) ALL DONE"

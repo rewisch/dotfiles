@@ -98,6 +98,20 @@ models:
         "${MODEL_ID}:off":
           chat_template_kwargs: {reasoning_effort: "off"}
 
+  "muse-glimmer-1.5":
+    name: "Muse Glimmer 1.5 30B INT4 (64K, text only)"
+    description: "Meta, dense 30B, 43/52 layers on GPU, DFlash draft model on CPU. Vision projector not supported by llama.cpp b13171."
+    cmd: |
+      ${llama}
+      --model ${models}/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf --alias muse-glimmer-1.5 --no-mmproj
+      --spec-type draft-dflash --model-draft ${models}/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf --n-gpu-layers-draft 0
+      --n-gpu-layers 43 --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0
+      --threads 8 --threads-batch 8 --cpu-mask 0x5555 --cpu-strict 1
+      --batch-size 2048 --ubatch-size 512 --parallel 1 --jinja
+      --ctx-size 65536
+    capabilities: {tools: true, context: 65536, in: [text], out: [text]}
+    ttl: 1800
+
   "gpt-oss-20b":
     name: "GPT-OSS 20B MXFP4"
     description: "Fast everyday model, fully in VRAM, 96K context (128K left no VRAM headroom)"
